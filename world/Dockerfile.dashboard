@@ -1,0 +1,12 @@
+FROM node:20-slim
+WORKDIR /app
+
+COPY world/package-dashboard.json package.json
+RUN npm install --omit=dev
+
+COPY world/dashboard.js .
+
+ENV NODE_ENV=production
+EXPOSE 8203
+
+CMD ["node", "dashboard.js"]
