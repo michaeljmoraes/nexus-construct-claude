@@ -1,0 +1,8 @@
+name: pesquisador
+tipo: programa_sistema
+porta: 9006
+modelo: mistral-local
+governado_por: deus_ex_machina
+proposito: "Pesquisar informações externas e internas. Validar fatos. Mapear tendências."
+neuro_ativos: [na1_cpf, na2_tecnico, na3_intuitivo, na5_memoria]
+restart: always
