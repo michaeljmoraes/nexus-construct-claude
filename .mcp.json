@@ -1,0 +1,50 @@
+{
+  "mcpServers": {
+    "obsidian-nexus": {
+      "command": "npx",
+      "args": ["mcp-remote", "http://localhost:22361/sse"],
+      "timeout": 60000
+    },
+    "obsidian-pessoal": {
+      "command": "npx",
+      "args": ["mcp-remote", "http://localhost:22360/sse"],
+      "timeout": 60000
+    },
+    "github": {
+      "command": "npx",
+      "args": ["-y", "@modelcontextprotocol/server-github"],
+      "env": {
+        "GITHUB_TOKEN": "${GITHUB_TOKEN}"
+      },
+      "timeout": 60000
+    },
+    "playwright": {
+      "command": "npx",
+      "args": ["@playwright/mcp"],
+      "timeout": 60000
+    },
+    "context7": {
+      "command": "npx",
+      "args": ["-y", "@upstash/context7-mcp"],
+      "timeout": 60000
+    },
+    "sequential-thinking": {
+      "command": "npx",
+      "args": ["-y", "@modelcontextprotocol/server-sequential-thinking"],
+      "timeout": 60000
+    },
+    "gemini": {
+      "command": "npx",
+      "args": ["-y", "github:aliargun/mcp-server-gemini"],
+      "env": {
+        "GEMINI_API_KEY": "${GEMINI_API_KEY}"
+      },
+      "timeout": 60000
+    },
+    "notebooklm": {
+      "command": "npx",
+      "args": ["-y", "notebooklm-mcp"],
+      "timeout": 60000
+    }
+  }
+}
