@@ -1,0 +1,117 @@
+name: nexus-mundo
+
+# ═══════════════════════════════════════════════════════════════
+# MUNDO VISUAL — Nexus Construct em Minecraft
+#
+# Como usar:
+#   1. docker compose -f infra/docker-compose-mundo.yml up -d
+#   2. Aguarde ~40s para o servidor inicializar
+#   3. Abra Minecraft Java Edition → Multiplayer → localhost:25565
+#   4. Envie missões para qualquer agente → veja os bots animarem
+#
+# Monitoramento:
+#   - GET http://localhost:8200/health  → status dos bots
+#   - GET http://localhost:8200/status  → bots + últimos eventos
+#   - GET http://localhost:8200/eventos → histórico completo
+#   - WS  ws://localhost:8201           → stream ao vivo de eventos
+# ═══════════════════════════════════════════════════════════════
+
+services:
+
+  # ─────────────────────────────────────────────────────────────
+  # SERVIDOR MINECRAFT
+  # Modo CREATIVE para permitir construção do vilárejo
+  # ─────────────────────────────────────────────────────────────
+  minecraft-server:
+    image: itzg/minecraft-server:latest
+    container_name: nexus-minecraft
+    ports:
+      - "25565:25565"
+    environment:
+      EULA: "TRUE"
+      VERSION: "1.20.1"
+      TYPE: "PAPER"
+      DIFFICULTY: peaceful
+      MODE: creative
+      LEVEL_TYPE: flat
+      LEVEL: nexus_world_v2
+      GENERATOR_SETTINGS: '{"layers":[{"block":"bedrock","height":1},{"block":"dirt","height":3},{"block":"grass_block","height":1}],"biome":"minecraft:plains","features":false,"decoration":false}'
+      ONLINE_MODE: "FALSE"       # permite bots sem conta premium
+      MAX_PLAYERS: 50
+      VIEW_DISTANCE: 16
+      MOTD: "Nexus Construct — Civilização de Agentes IA"
+      SPAWN_PROTECTION: 0
+      ALLOW_FLIGHT: "TRUE"
+      OPS: "demiurgo"            # nickname para o humano ter op
+      CONNECTION_THROTTLE: -1    # desativa rate-limit (necessário para múltiplos bots)
+      PLAYER_IDLE_TIMEOUT: 0     # não kica bots inativos
+    volumes:
+      - minecraft_data:/data
+    restart: unless-stopped
+    networks:
+      - nexus-network
+
+  # ─────────────────────────────────────────────────────────────
+  # WORLD SERVER — Node.js + mineflayer
+  # Recebe eventos dos agentes Python via WebSocket/HTTP
+  # Anima os bots no mundo Minecraft
+  # ─────────────────────────────────────────────────────────────
+  world-server:
+    build:
+      context: ..
+      dockerfile: world/Dockerfile
+    container_name: nexus-world
+    ports:
+      - "8200:8200"    # HTTP status/API
+      - "8201:8201"    # WebSocket eventos
+      - "8202:8202"    # Prismarine-Viewer (browser 3D)
+    environment:
+      - MC_HOST=minecraft-server
+      - MC_PORT=25565
+      - MC_BOOT_DELAY=40000      # 40s para MC inicializar
+      - WORLD_HTTP_PORT=8200
+      - WORLD_WS_PORT=8201
+      - WORLD_VIEW_PORT=8202
+    restart: unless-stopped
+    networks:
+      - nexus-network
+    depends_on:
+      - minecraft-server
+
+  # ─────────────────────────────────────────────────────────────
+  # DASHBOARD — painel de controle web da civilização
+  # Status dos agentes, feed de eventos, envio de missões
+  # ─────────────────────────────────────────────────────────────
+  dashboard:
+    build:
+      context: ..
+      dockerfile: world/Dockerfile.dashboard
+    container_name: nexus-dashboard
+    ports:
+      - "8203:8203"
+    env_file:
+      - ../.env
+    environment:
+      - WORLD_HTTP_URL=http://nexus-world:8200
+      - WORLD_WS_PORT=8201
+      - DASHBOARD_PORT=8203
+    restart: unless-stopped
+    networks:
+      - nexus-network
+    depends_on:
+      - world-server
+
+# ═══════════════════════════════════════════════════════════════
+# VOLUMES
+# ═══════════════════════════════════════════════════════════════
+volumes:
+  minecraft_data:
+    name: nexus-minecraft-data
+
+# ═══════════════════════════════════════════════════════════════
+# REDE — compartilhada com nexus-nucleo e nexus-sistema
+# ═══════════════════════════════════════════════════════════════
+networks:
+  nexus-network:
+    external: true
+    name: nexus-network
