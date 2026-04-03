@@ -1,0 +1,137 @@
+name: nexus-sistema
+
+# ═══════════════════════════════════════════════════════════════
+# PROGRAMAS DE SISTEMA — 6 entidades
+# Diferenças vs Fundadores:
+#   - Sem LangGraph / dna.yaml — pipeline FastAPI direto
+#   - Sem ciclos de vida — restart: always
+#   - Modelo fixo por design (mistral-local via LiteLLM)
+#   - Pipeline linear: recebe request → processa → retorna
+#
+# Portas:
+#   9001 — Contador   (finanças e ROI)
+#   9002 — Zelador    (infra) → já no nexus-nucleo
+#   9003 — Cronista   (história)
+#   9004 — Árbitro    (julgamentos)
+#   9005 — Tradutor   (comunicação entre agentes)
+#   9006 — Pesquisador (pesquisa e validação)
+# ═══════════════════════════════════════════════════════════════
+
+services:
+
+  # ─────────────────────────────────────────────────────────────
+  # CONTADOR — Monitor financeiro (porta 9001)
+  # Monitora custos, ciclos e ROI de todos os agentes
+  # ─────────────────────────────────────────────────────────────
+  contador:
+    build:
+      context: ..
+      dockerfile: agents/system/contador/Dockerfile
+    container_name: nexus-contador
+    ports:
+      - "9001:9001"
+    env_file:
+      - ../.env
+    environment:
+      - LITELLM_URL=http://nexus-litellm:4000
+      - LITELLM_MASTER_KEY=nexus_PrFowUHGxClg9IqespXKEJB7zihvtcAn
+      - ZELADOR_URL=http://nexus-zelador:9002
+      - LANGFUSE_URL=http://nexus-langfuse:3000
+      - CONTADOR_PORT=9001
+    restart: always
+    networks:
+      - nexus-network
+
+  # ─────────────────────────────────────────────────────────────
+  # CRONISTA — Keeper do tempo (porta 9003)
+  # Registra e narra a história da civilização
+  # ─────────────────────────────────────────────────────────────
+  cronista:
+    build:
+      context: ..
+      dockerfile: agents/system/cronista/Dockerfile
+    container_name: nexus-cronista
+    ports:
+      - "9003:9003"
+    env_file:
+      - ../.env
+    environment:
+      - LITELLM_URL=http://nexus-litellm:4000
+      - LITELLM_MASTER_KEY=nexus_PrFowUHGxClg9IqespXKEJB7zihvtcAn
+      - CRONISTA_PORT=9003
+    restart: always
+    networks:
+      - nexus-network
+
+  # ─────────────────────────────────────────────────────────────
+  # ÁRBITRO — Juiz imparcial (porta 9004)
+  # Julga torneios de LLMs e avalia missões
+  # ─────────────────────────────────────────────────────────────
+  arbitro:
+    build:
+      context: ..
+      dockerfile: agents/system/arbitro/Dockerfile
+    container_name: nexus-arbitro
+    ports:
+      - "9004:9004"
+    env_file:
+      - ../.env
+    environment:
+      - LITELLM_URL=http://nexus-litellm:4000
+      - LITELLM_MASTER_KEY=nexus_PrFowUHGxClg9IqespXKEJB7zihvtcAn
+      - ARBITRO_PORT=9004
+    restart: always
+    networks:
+      - nexus-network
+
+  # ─────────────────────────────────────────────────────────────
+  # TRADUTOR — Ponte entre consciências (porta 9005)
+  # Adapta mensagens entre agentes com perfis neurológicos diferentes
+  # Único Programa de Sistema com NA4 emocional ativo
+  # ─────────────────────────────────────────────────────────────
+  tradutor:
+    build:
+      context: ..
+      dockerfile: agents/system/tradutor/Dockerfile
+    container_name: nexus-tradutor
+    ports:
+      - "9005:9005"
+    env_file:
+      - ../.env
+    environment:
+      - LITELLM_URL=http://nexus-litellm:4000
+      - LITELLM_MASTER_KEY=nexus_PrFowUHGxClg9IqespXKEJB7zihvtcAn
+      - TRADUTOR_PORT=9005
+    restart: always
+    networks:
+      - nexus-network
+
+  # ─────────────────────────────────────────────────────────────
+  # PESQUISADOR — Olhos externos (porta 9006)
+  # Pesquisa, valida fatos e mapeia tendências
+  # ─────────────────────────────────────────────────────────────
+  pesquisador:
+    build:
+      context: ..
+      dockerfile: agents/system/pesquisador/Dockerfile
+    container_name: nexus-pesquisador
+    ports:
+      - "9006:9006"
+    env_file:
+      - ../.env
+    environment:
+      - LITELLM_URL=http://nexus-litellm:4000
+      - LITELLM_MASTER_KEY=nexus_PrFowUHGxClg9IqespXKEJB7zihvtcAn
+      - QDRANT_HOST=http://nexus-qdrant:6333
+      - PESQUISADOR_PORT=9006
+    restart: always
+    networks:
+      - nexus-network
+
+# ═══════════════════════════════════════════════════════════════
+# REDE — compartilhada com nexus-nucleo
+# ═══════════════════════════════════════════════════════════════
+networks:
+  nexus-network:
+    external: true
+    name: nexus-network

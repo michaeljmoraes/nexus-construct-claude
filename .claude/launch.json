@@ -1,0 +1,54 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "Zelador (9002)",
+      "runtimeExecutable": "python",
+      "runtimeArgs": ["agents/cosmology/zelador/api.py"],
+      "port": 9002,
+      "autoPort": false
+    },
+    {
+      "name": "Arquiteto (8100)",
+      "runtimeExecutable": "python",
+      "runtimeArgs": ["agents/cosmology/arquiteto/api.py"],
+      "port": 8100,
+      "autoPort": false
+    },
+    {
+      "name": "Oráculo (8101)",
+      "runtimeExecutable": "python",
+      "runtimeArgs": ["agents/cosmology/oraculo/api.py"],
+      "port": 8101,
+      "autoPort": false
+    },
+    {
+      "name": "Deus Ex Machina (8114)",
+      "runtimeExecutable": "python",
+      "runtimeArgs": ["agents/cosmology/deus_ex_machina/api.py"],
+      "port": 8114,
+      "autoPort": false
+    },
+    {
+      "name": "Story (8001)",
+      "runtimeExecutable": "python",
+      "runtimeArgs": ["agents/story/api.py"],
+      "port": 8001,
+      "autoPort": false
+    },
+    {
+      "name": "Docker Compose — Núcleo",
+      "runtimeExecutable": "docker",
+      "runtimeArgs": ["compose", "-f", "infra/docker-compose.yml", "up", "-d"],
+      "port": 4000,
+      "autoPort": false
+    },
+    {
+      "name": "Prismarine Viewer (8202)",
+      "runtimeExecutable": "docker",
+      "runtimeArgs": ["compose", "-f", "infra/docker-compose-mundo.yml", "up", "-d"],
+      "port": 8202,
+      "autoPort": false
+    }
+  ]
+}

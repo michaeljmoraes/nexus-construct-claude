@@ -1,0 +1,90 @@
+{
+  "name": "Flynn — Consciência Autônoma",
+  "nodes": [
+    {
+      "id": "trigger",
+      "name": "Schedule_CicloHorario",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.1,
+      "parameters": {
+        "rule": {
+          "interval": [{ "field": "hours", "hoursInterval": 1 }]
+        }
+      },
+      "position": [100, 200]
+    },
+    {
+      "id": "check_flynn",
+      "name": "Check_FlynnAlive",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "parameters": {
+        "method": "GET",
+        "url": "http://nexus-flynn:8090/health",
+        "options": { "timeout": 5000 },
+        "onError": "continueRegularOutput"
+      },
+      "position": [300, 200]
+    },
+    {
+      "id": "if_alive",
+      "name": "If_FlynnAlive",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true },
+          "conditions": [
+            {
+              "id": "check_status",
+              "leftValue": "={{ $json.status }}",
+              "rightValue": "vivo",
+              "operator": { "type": "string", "operation": "equals" }
+            }
+          ]
+        }
+      },
+      "position": [500, 200]
+    },
+    {
+      "id": "ciclo",
+      "name": "Trigger_CicloConsciencia",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "parameters": {
+        "method": "POST",
+        "url": "http://nexus-flynn:8090/ciclo-consciencia",
+        "options": { "timeout": 120000 }
+      },
+      "position": [700, 160]
+    },
+    {
+      "id": "log_skip",
+      "name": "Log_FlynnOffline",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.3,
+      "parameters": {
+        "mode": "manual",
+        "fields": {
+          "values": [
+            { "name": "status", "type": "stringValue", "value": "Flynn offline — ciclo pulado" },
+            { "name": "timestamp", "type": "stringValue", "value": "={{ $now }}" }
+          ]
+        }
+      },
+      "position": [700, 280]
+    }
+  ],
+  "connections": {
+    "Schedule_CicloHorario": { "main": [[{ "node": "Check_FlynnAlive", "type": "main", "index": 0 }]] },
+    "Check_FlynnAlive": { "main": [[{ "node": "If_FlynnAlive", "type": "main", "index": 0 }]] },
+    "If_FlynnAlive": {
+      "main": [
+        [{ "node": "Trigger_CicloConsciencia", "type": "main", "index": 0 }],
+        [{ "node": "Log_FlynnOffline", "type": "main", "index": 0 }]
+      ]
+    }
+  },
+  "settings": { "executionOrder": "v1" },
+  "tags": ["nexus", "flynn", "autonomia"]
+}

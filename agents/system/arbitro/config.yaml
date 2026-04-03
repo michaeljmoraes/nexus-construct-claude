@@ -1,0 +1,13 @@
+name: arbitro
+tipo: programa_sistema
+porta: 9004
+modelo: mistral-local
+governado_por: deus_ex_machina
+proposito: "Julgar torneios de LLMs, avaliar missões e calcular Legado Score."
+neuro_ativos: [na1_cpf, na2_tecnico, na5_memoria]
+restart: always
+rubrica:
+  alinhamento_dna: 40
+  manutencao_personalidade: 30
+  elegancia_solucao: 20
+  custo_tokens: 10

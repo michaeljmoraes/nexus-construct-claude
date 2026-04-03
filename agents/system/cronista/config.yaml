@@ -1,0 +1,8 @@
+name: cronista
+tipo: programa_sistema
+porta: 9003
+modelo: mistral-local
+governado_por: deus_ex_machina
+proposito: "Registrar e narrar a história da civilização. Keeper do tempo."
+neuro_ativos: [na1_cpf, na2_tecnico, na5_memoria, na6_executor]
+restart: always

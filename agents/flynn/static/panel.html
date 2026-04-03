@@ -1,0 +1,964 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>FLYNN TERMINAL — DELPHUS COMMAND INTERFACE v2.1</title>
+<style>
+:root {
+  --bg:    #020a14;
+  --bg2:   #071526;
+  --bg3:   #0a1e35;
+  --cyan:  #00d4ff;
+  --orange:#ff7700;
+  --green: #00ff88;
+  --red:   #ff3355;
+  --dim:   #1a3a5c;
+  --text:  #c0e8ff;
+  --tdim:  #4a7a9b;
+  --bdr:   rgba(0,212,255,0.18);
+  --bdrb:  rgba(0,212,255,0.45);
+}
+* { margin:0; padding:0; box-sizing:border-box; }
+html,body { height:100vh; overflow:hidden; }
+body {
+  background:var(--bg);
+  color:var(--text);
+  font-family:'Courier New',monospace;
+  display:flex;
+  flex-direction:column;
+}
+body::after {
+  content:''; position:fixed; inset:0; pointer-events:none; z-index:9999;
+  background:repeating-linear-gradient(0deg,transparent,transparent 2px,rgba(0,212,255,.012) 2px,rgba(0,212,255,.012) 4px);
+}
+
+/* ── HEADER ── */
+.header {
+  display:flex; align-items:center; gap:14px;
+  padding:0 16px; height:50px; flex-shrink:0;
+  background:linear-gradient(90deg,#020a14,#041422,#020a14);
+  border-bottom:1px solid var(--cyan);
+  box-shadow:0 0 24px rgba(0,212,255,.12);
+}
+.hdr-logo { display:flex; align-items:center; gap:10px; }
+.hdr-icon {
+  width:30px; height:30px; border:2px solid var(--cyan); border-radius:50%;
+  display:flex; align-items:center; justify-content:center;
+  box-shadow:0 0 10px var(--cyan);
+  animation:spin 20s linear infinite;
+}
+@keyframes spin { to { transform:rotate(360deg); } }
+.hdr-icon-inner {
+  width:10px; height:10px; background:var(--cyan);
+  clip-path:polygon(50% 0%,100% 50%,50% 100%,0% 50%);
+  box-shadow:0 0 6px var(--cyan);
+}
+.hdr-title { font-size:17px; font-weight:bold; color:var(--cyan); letter-spacing:3px; text-shadow:0 0 12px var(--cyan); }
+.hdr-sub { font-size:8px; color:var(--tdim); letter-spacing:2px; margin-top:1px; }
+.hdr-sep { flex:1; }
+.hdr-sys { display:flex; align-items:center; gap:5px; font-size:9px; color:var(--tdim); letter-spacing:1px; }
+.sys-dot { width:6px; height:6px; border-radius:50%; background:var(--green); box-shadow:0 0 6px var(--green); animation:blink 2s infinite; }
+@keyframes blink { 0%,100%{opacity:1} 50%{opacity:.35} }
+.hdr-clock { font-size:22px; color:var(--cyan); font-weight:bold; letter-spacing:2px; text-shadow:0 0 14px var(--cyan); min-width:88px; text-align:center; }
+.hdr-stats { display:flex; }
+.hdr-stat { text-align:center; padding:0 14px; border-left:1px solid var(--bdr); }
+.hdr-stat-val { font-size:20px; color:var(--cyan); font-weight:bold; line-height:1.2; }
+.hdr-stat-lbl { font-size:10px; color:var(--tdim); letter-spacing:1px; }
+
+/* ── MAIN GRID ── */
+.main { display:grid; grid-template-columns:240px 1fr 310px; flex:1; overflow:hidden; }
+::-webkit-scrollbar { width:3px; height:3px; }
+::-webkit-scrollbar-track { background:var(--bg); }
+::-webkit-scrollbar-thumb { background:var(--dim); border-radius:2px; }
+
+/* ─────────── LEFT ─────────── */
+.col-left { border-right:1px solid var(--bdr); display:flex; flex-direction:column; overflow-y:auto; overflow-x:hidden; }
+.flynn-card { display:flex; flex-direction:column; align-items:center; gap:6px; padding:14px 12px 12px; border-bottom:1px solid var(--bdr); flex-shrink:0; }
+.avatar-hex { width:88px; height:88px; position:relative; clip-path:polygon(50% 0%,100% 25%,100% 75%,50% 100%,0% 75%,0% 25%); background:var(--bg3); box-shadow:0 0 22px rgba(0,212,255,.3),inset 0 0 18px rgba(0,212,255,.08); }
+.avatar-hex canvas { position:absolute; inset:0; width:100%; height:100%; }
+.avatar-core { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; z-index:1; }
+.avatar-core-inner { width:32px; height:32px; clip-path:polygon(50% 0%,100% 25%,100% 75%,50% 100%,0% 75%,0% 25%); background:rgba(0,212,255,.25); border:1px solid var(--cyan); display:flex; align-items:center; justify-content:center; }
+.avatar-core-inner::after { content:''; width:12px; height:12px; clip-path:polygon(50% 0%,100% 25%,100% 75%,50% 100%,0% 75%,0% 25%); background:var(--cyan); box-shadow:0 0 8px var(--cyan); }
+.flynn-name { font-size:18px; font-weight:bold; color:var(--cyan); letter-spacing:4px; text-shadow:0 0 10px var(--cyan); }
+.flynn-role { font-size:9px; color:var(--orange); letter-spacing:2px; text-align:center; }
+.flynn-sub { font-size:8px; color:var(--tdim); letter-spacing:1px; }
+.status-badge { padding:2px 10px; border:1px solid var(--green); font-size:9px; letter-spacing:2px; color:var(--green); box-shadow:0 0 6px rgba(0,255,136,.25); }
+.bio-section { padding:8px 12px; border-bottom:1px solid var(--bdr); flex-shrink:0; }
+.slabel { font-size:10px; letter-spacing:2px; color:var(--tdim); margin-bottom:5px; display:flex; align-items:center; gap:5px; }
+.slabel::before { content:'◆'; color:var(--orange); font-size:6px; }
+.bio-section canvas { width:100%; height:30px; display:block; }
+.infos { display:grid; grid-template-columns:1fr 1fr; gap:5px 4px; padding:8px 12px; border-bottom:1px solid var(--bdr); flex-shrink:0; }
+.ikey { font-size:9px; color:var(--tdim); letter-spacing:1px; text-transform:uppercase; }
+.ival { font-size:11px; color:var(--cyan); letter-spacing:.5px; }
+.legado-section { padding:8px 12px; border-bottom:1px solid var(--bdr); flex-shrink:0; }
+.legado-row { display:flex; align-items:baseline; gap:5px; margin-top:3px; }
+.legado-val { font-size:21px; color:var(--orange); font-weight:bold; text-shadow:0 0 10px var(--orange); }
+.legado-max { font-size:9px; color:var(--tdim); }
+.cpf-lbl { font-size:8px; color:var(--tdim); margin-left:auto; }
+.cpf-lbl span { color:var(--cyan); }
+.legado-track { height:7px; background:var(--bg3); border:1px solid var(--bdr); margin:5px 0 3px; overflow:hidden; }
+.legado-fill { height:100%; background:linear-gradient(90deg,var(--orange),#ffaa00); box-shadow:0 0 8px var(--orange); transition:width 1.2s; }
+.legado-ends { display:flex; justify-content:space-between; font-size:7px; color:var(--tdim); }
+.dna-section { padding:8px 12px; border-bottom:1px solid var(--bdr); flex-shrink:0; }
+.dna-bars { display:flex; flex-direction:column; gap:4px; margin-top:5px; }
+.dna-row { display:flex; align-items:center; gap:5px; }
+.dna-lbl { font-size:10px; color:var(--tdim); width:66px; flex-shrink:0; }
+.dna-track { flex:1; height:4px; background:var(--bg3); border:1px solid var(--bdr); }
+.dna-fill { height:100%; transition:width 1s; }
+.dna-pct { font-size:10px; color:var(--tdim); width:30px; text-align:right; flex-shrink:0; }
+.roadmap-section { padding:8px 12px; flex-shrink:0; }
+.rm-item { display:flex; align-items:flex-start; gap:6px; margin-bottom:3px; cursor:pointer; padding:3px 4px; border-radius:1px; transition:background .15s; }
+.rm-item:hover { background:rgba(0,212,255,.04); }
+.rm-dot { width:7px; height:7px; border-radius:50%; flex-shrink:0; margin-top:4px; }
+.rm-txt { font-size:11px; line-height:1.45; flex:1; }
+.rm-expand { font-size:9px; color:var(--orange); flex-shrink:0; margin-top:3px; opacity:.6; }
+.rm-plan { display:none; padding:5px 0 3px 12px; border-left:1px solid var(--bdr); margin-top:4px; }
+.rm-plan-item { font-size:10px; color:var(--tdim); line-height:1.6; margin-bottom:1px; }
+.rm-plan-item::before { content:'› '; color:var(--orange); opacity:.7; }
+.rm-item.done .rm-dot { background:var(--green); box-shadow:0 0 5px var(--green); }
+.rm-item.done .rm-txt { color:var(--green); }
+.rm-item.done .rm-txt::before { content:'✓ '; opacity:.6; }
+.rm-item.active .rm-dot { background:var(--cyan); box-shadow:0 0 5px var(--cyan); animation:blink .8s infinite; }
+.rm-item.active .rm-txt { color:var(--cyan); }
+.rm-item.pending .rm-dot { background:var(--dim); }
+.rm-item.pending .rm-txt { color:var(--tdim); opacity:.65; }
+
+/* ─────────── CENTER ─────────── */
+.col-center { display:flex; flex-direction:column; border-right:1px solid var(--bdr); overflow:hidden; }
+.master-terminal { flex:1; display:flex; flex-direction:column; border-bottom:1px solid var(--bdr); overflow:hidden; min-height:0; }
+.term-header { padding:7px 14px; flex-shrink:0; background:rgba(0,212,255,.04); border-bottom:1px solid var(--bdr); display:flex; align-items:center; justify-content:space-between; }
+.term-title { font-size:10px; letter-spacing:3px; color:var(--cyan); }
+.term-title::before { content:'◆ '; color:var(--orange); font-size:8px; }
+.term-indicators { display:flex; gap:5px; }
+.ind { padding:2px 7px; border:1px solid var(--bdr); font-size:7px; letter-spacing:1px; }
+.ind.online { border-color:rgba(0,255,136,.4); color:var(--green); }
+.ind.proc { border-color:rgba(0,212,255,.4); color:var(--cyan); animation:blink 1s infinite; }
+.chat-msgs { flex:1; overflow-y:auto; padding:12px 14px; display:flex; flex-direction:column; gap:8px; scroll-behavior:smooth; }
+.msg { display:flex; flex-direction:column; gap:2px; max-width:90%; }
+.msg.delphus { align-self:flex-end; align-items:flex-end; }
+.msg.flynn { align-self:flex-start; align-items:flex-start; }
+.msg.system { align-self:center; align-items:center; max-width:100%; }
+.msg-from { font-size:7px; letter-spacing:2px; color:var(--tdim); }
+.msg.delphus .msg-from { color:var(--orange); }
+.msg.flynn .msg-from { color:var(--cyan); }
+.msg-bubble { padding:7px 11px; font-size:11px; line-height:1.65; letter-spacing:.3px; }
+.msg.delphus .msg-bubble { background:rgba(255,119,0,.07); border:1px solid rgba(255,119,0,.28); border-radius:2px 0 2px 2px; color:#ffcc88; }
+.msg.flynn .msg-bubble { background:rgba(0,212,255,.04); border:1px solid rgba(0,212,255,.22); border-radius:0 2px 2px 2px; color:var(--text); }
+.msg.system .msg-bubble { background:rgba(0,212,255,.02); border:1px dashed rgba(0,212,255,.13); font-size:9px; color:var(--tdim); letter-spacing:.8px; padding:4px 11px; }
+.msg-ts { font-size:7px; color:var(--tdim); opacity:.55; }
+.na-tags { display:flex; gap:3px; flex-wrap:wrap; margin-top:3px; }
+.na-tag { padding:1px 5px; font-size:7px; border:1px solid; letter-spacing:1px; cursor:pointer; transition:opacity .2s; opacity:.55; }
+.na-tag:hover { opacity:1; }
+.typing { display:none; align-items:center; gap:4px; padding:4px 14px; font-size:8px; color:var(--cyan); flex-shrink:0; }
+.typing.on { display:flex; }
+.tdot { width:4px; height:4px; background:var(--cyan); border-radius:50%; animation:td 1.2s infinite; }
+.tdot:nth-child(2){animation-delay:.2s} .tdot:nth-child(3){animation-delay:.4s}
+@keyframes td { 0%,100%{opacity:.2;transform:translateY(0)} 50%{opacity:1;transform:translateY(-3px)} }
+.chat-input-row { padding:9px 12px; flex-shrink:0; background:rgba(0,212,255,.015); border-top:1px solid var(--bdr); display:flex; gap:7px; align-items:stretch; }
+.chat-wrap { flex:1; display:flex; align-items:center; border:1px solid var(--bdrb); background:rgba(0,212,255,.035); padding:0 10px; gap:7px; }
+.chat-pfx { font-size:11px; color:var(--orange); flex-shrink:0; }
+.chat-in { flex:1; background:none; border:none; outline:none; color:var(--text); font-family:'Courier New',monospace; font-size:11px; padding:9px 0; letter-spacing:.3px; }
+.chat-in::placeholder { color:var(--tdim); opacity:.5; }
+.btn-send { padding:0 15px; height:40px; background:linear-gradient(135deg,rgba(255,119,0,.18),rgba(255,119,0,.08)); border:1px solid var(--orange); color:var(--orange); font-family:'Courier New',monospace; font-size:10px; letter-spacing:2px; cursor:pointer; transition:all .2s; flex-shrink:0; }
+.btn-send:hover { background:rgba(255,119,0,.28); box-shadow:0 0 10px rgba(255,119,0,.3); }
+.bottom-panels { display:grid; grid-template-columns:1fr 1fr; height:230px; flex-shrink:0; border-top:1px solid var(--bdr); }
+.pnl-hdr { padding:5px 10px; font-size:8px; letter-spacing:2px; color:var(--cyan); background:rgba(0,212,255,.04); border-bottom:1px solid var(--bdr); display:flex; align-items:center; gap:6px; flex-shrink:0; }
+.pnl-hdr::before { content:'◆'; color:var(--orange); font-size:6px; }
+.mission-portal { border-right:1px solid var(--bdr); display:flex; flex-direction:column; overflow:hidden; }
+.scan-in-row { padding:6px 8px; display:flex; gap:5px; flex-shrink:0; border-bottom:1px solid var(--bdr); }
+.scan-in { flex:1; background:rgba(0,212,255,.03); border:1px solid var(--bdr); color:var(--text); font-family:'Courier New',monospace; font-size:11px; padding:5px 8px; outline:none; }
+.scan-in::placeholder { color:var(--tdim); font-size:10px; }
+.btn-scan { padding:5px 10px; background:rgba(0,212,255,.06); border:1px solid var(--bdrb); color:var(--cyan); font-family:'Courier New',monospace; font-size:10px; letter-spacing:1px; cursor:pointer; transition:all .2s; white-space:nowrap; }
+.btn-scan:hover { background:rgba(0,212,255,.18); }
+.scan-body { flex:1; overflow-y:auto; padding:8px 10px; font-size:11px; color:var(--tdim); line-height:1.65; }
+.scan-stitle { color:var(--cyan); font-size:10px; letter-spacing:2px; margin:6px 0 4px; }
+.scan-item { display:flex; gap:5px; margin-bottom:3px; }
+.scan-item::before { content:'›'; color:var(--orange); flex-shrink:0; }
+.scan-actions { display:flex; gap:5px; margin-top:7px; }
+.btn-approve { padding:3px 10px; background:rgba(0,255,136,.08); border:1px solid rgba(0,255,136,.35); color:var(--green); font-family:'Courier New',monospace; font-size:8px; letter-spacing:1px; cursor:pointer; }
+.btn-approve:hover { background:rgba(0,255,136,.2); }
+.btn-cancel-scan { padding:3px 10px; background:rgba(255,51,85,.05); border:1px solid rgba(255,51,85,.3); color:var(--red); font-family:'Courier New',monospace; font-size:8px; letter-spacing:1px; cursor:pointer; }
+.btn-cancel-scan:hover { background:rgba(255,51,85,.15); }
+.mission-table-pnl { display:flex; flex-direction:column; overflow:hidden; }
+.tbl-scroll { flex:1; overflow-y:auto; }
+table { width:100%; border-collapse:collapse; font-size:11px; }
+thead th { padding:5px 8px; background:rgba(0,212,255,.04); border-bottom:1px solid var(--bdr); color:var(--cyan); font-weight:normal; letter-spacing:1px; text-align:left; position:sticky; top:0; z-index:1; font-size:10px; }
+tbody td { padding:5px 8px; border-bottom:1px solid rgba(0,212,255,.04); color:var(--tdim); vertical-align:top; line-height:1.5; font-size:11px; }
+tbody tr { cursor:pointer; transition:background .12s; }
+tbody tr:hover td { background:rgba(0,212,255,.06); color:var(--text); }
+.badge { padding:2px 6px; font-size:9px; letter-spacing:1px; border:1px solid; }
+.bd-done { color:var(--green); border-color:rgba(0,255,136,.35); }
+.bd-run  { color:var(--cyan); border-color:rgba(0,212,255,.35); animation:blink 1.5s infinite; }
+.bd-pend { color:#777; border-color:rgba(100,100,100,.25); }
+.bd-err  { color:var(--red); border-color:rgba(255,51,85,.35); }
+
+/* ─────────── RIGHT ─────────── */
+.col-right { display:flex; flex-direction:column; overflow:hidden; }
+.neurons-pnl-hdr { padding:5px 10px; font-size:8px; letter-spacing:2px; color:var(--cyan); background:rgba(0,212,255,.04); border-bottom:1px solid var(--bdr); display:flex; align-items:center; gap:6px; flex-shrink:0; }
+.neurons-pnl-hdr::before { content:'◆'; color:var(--orange); font-size:6px; }
+.neurons-grid { padding:6px; display:grid; grid-template-columns:repeat(4,1fr); gap:4px; align-content:start; flex-shrink:0; }
+.ncell { display:flex; flex-direction:column; align-items:center; gap:1px; padding:4px 2px; border:1px solid transparent; cursor:pointer; transition:all .25s; position:relative; border-radius:2px; }
+.ncell:hover { background:rgba(0,212,255,.05); border-color:var(--bdr); }
+.ncell.active { border-color:var(--bdrb); background:rgba(0,212,255,.06); }
+.hex-wrap { position:relative; width:44px; height:44px; }
+.hex-bg { position:absolute; inset:0; clip-path:polygon(50% 0%,100% 25%,100% 75%,50% 100%,0% 75%,0% 25%); background:var(--bg3); border:1px solid; }
+.hex-cnv { position:absolute; inset:0; width:100%; height:100%; clip-path:polygon(50% 0%,100% 25%,100% 75%,50% 100%,0% 75%,0% 25%); }
+.nnum { position:absolute; top:4px; left:50%; transform:translateX(-50%); font-size:7px; font-weight:bold; z-index:2; opacity:.75; }
+.nname { font-size:8px; letter-spacing:.8px; text-align:center; font-weight:bold; }
+.nsub  { font-size:7px; color:var(--tdim); text-align:center; letter-spacing:.3px; }
+.nlog-count { position:absolute; top:3px; right:3px; width:14px; height:14px; border-radius:50%; font-size:7px; display:none; align-items:center; justify-content:center; font-weight:bold; z-index:2; background:var(--bg); }
+.nlog-count.on { display:flex; }
+/* Real-time NA feed */
+.na-feed-section {
+  border-top:1px solid var(--bdr);
+  display:flex; flex-direction:column; flex:1; min-height:170px; overflow:hidden;
+}
+.na-feed-hdr {
+  padding:5px 10px; font-size:9px; letter-spacing:2px; color:var(--cyan);
+  background:rgba(0,212,255,.03); border-bottom:1px solid var(--bdr);
+  display:flex; align-items:center; justify-content:space-between; flex-shrink:0;
+}
+.na-feed-hdr::before { content:'◆'; color:var(--orange); font-size:7px; margin-right:5px; }
+.na-feed-list { flex:1; overflow-y:auto; padding:5px 10px; }
+.na-feed-entry {
+  display:flex; gap:6px; align-items:flex-start;
+  padding:3px 0; border-bottom:1px solid rgba(0,212,255,.04); font-size:11px;
+}
+.na-feed-ts { color:var(--tdim); font-size:9px; flex-shrink:0; opacity:.7; min-width:48px; }
+.na-feed-tag { font-size:10px; font-weight:bold; flex-shrink:0; min-width:30px; }
+.na-feed-msg { color:var(--text); line-height:1.5; word-break:break-word; }
+
+.ctrl-section { padding:9px; border-top:1px solid var(--bdr); display:flex; flex-direction:column; gap:5px; flex-shrink:0; background:rgba(0,0,0,.18); }
+.ctrl-lbl { font-size:7px; letter-spacing:2px; color:var(--tdim); margin-bottom:1px; }
+.ctrl-lbl::before { content:'◆ '; color:var(--orange); font-size:6px; }
+.ctrl-btn { width:100%; padding:6px; font-family:'Courier New',monospace; font-size:8px; letter-spacing:2px; cursor:pointer; border:1px solid; transition:all .2s; }
+.ctrl-btn.pause  { background:rgba(255,119,0,.07); border-color:var(--orange); color:var(--orange); }
+.ctrl-btn.pause:hover  { background:rgba(255,119,0,.2); box-shadow:0 0 8px rgba(255,119,0,.25); }
+.ctrl-btn.resume { background:rgba(0,212,255,.04); border-color:rgba(0,212,255,.45); color:var(--cyan); }
+.ctrl-btn.resume:hover { background:rgba(0,212,255,.14); }
+.ctrl-btn.stop   { background:rgba(255,51,85,.04); border-color:rgba(255,51,85,.35); color:var(--red); }
+.ctrl-btn.stop:hover   { background:rgba(255,51,85,.14); }
+.cycle-row { display:flex; align-items:center; gap:5px; margin-top:2px; }
+.clbl { font-size:8px; color:var(--tdim); letter-spacing:1px; flex-shrink:0; }
+.cin { width:44px; background:rgba(0,212,255,.04); border:1px solid var(--bdr); color:var(--text); font-family:'Courier New',monospace; font-size:10px; padding:3px 5px; text-align:center; outline:none; }
+.btn-apply { padding:3px 7px; background:rgba(0,212,255,.07); border:1px solid var(--bdr); color:var(--cyan); font-family:'Courier New',monospace; font-size:8px; cursor:pointer; transition:all .2s; letter-spacing:1px; }
+.btn-apply:hover { background:rgba(0,212,255,.18); }
+
+/* ─── NEURON STATES ─── */
+/* RUNNING: processando agora — brilho forte pulsante */
+.ncell.running {
+  animation: na-pulse 0.65s ease-in-out infinite alternate;
+}
+@keyframes na-pulse {
+  from { filter: brightness(1.1); }
+  to   { filter: brightness(1.9) drop-shadow(0 0 10px currentColor); box-shadow: 0 0 18px currentColor; }
+}
+.ncell.running .nname { opacity: 1; letter-spacing: 2.5px; }
+/* ACTIVE (concluído na missão atual) — levemente iluminado */
+.ncell.active:not(.running) {
+  background: rgba(0,212,255,.07);
+  border-color: var(--bdrb);
+}
+/* IDLE (não participou da última missão) — apagado, flutuante */
+.ncell:not(.active):not(.running) {
+  opacity: 0.45;
+  filter: grayscale(25%);
+  animation: na-float 3s ease-in-out infinite;
+}
+.ncell:nth-child(2):not(.active):not(.running) { animation-delay: 0.4s; }
+.ncell:nth-child(3):not(.active):not(.running) { animation-delay: 0.8s; }
+.ncell:nth-child(4):not(.active):not(.running) { animation-delay: 1.2s; }
+.ncell:nth-child(5):not(.active):not(.running) { animation-delay: 0.6s; }
+.ncell:nth-child(6):not(.active):not(.running) { animation-delay: 1.0s; }
+.ncell:nth-child(7):not(.active):not(.running) { animation-delay: 1.4s; }
+.ncell:nth-child(8):not(.active):not(.running) { animation-delay: 0.2s; }
+@keyframes na-float {
+  0%,100% { transform: translateY(0px); }
+  50% { transform: translateY(-3px); }
+}
+
+/* ─── MISSION DETAIL MODAL ─── */
+.mm-overlay { display:none; position:fixed; inset:0; z-index:500; align-items:center; justify-content:center; }
+.mm-overlay.on { display:flex; }
+.mm-backdrop { position:absolute; inset:0; background:rgba(0,5,15,.82); backdrop-filter:blur(2px); }
+.mm-panel {
+  position:relative; z-index:1; width:680px; max-height:82vh;
+  background:var(--bg2); border:1px solid var(--bdrb);
+  box-shadow:0 0 60px rgba(0,212,255,.18),0 0 120px rgba(0,0,0,.8);
+  display:flex; flex-direction:column; overflow:hidden;
+}
+.mm-hdr {
+  padding:10px 16px; background:rgba(0,212,255,.06); border-bottom:1px solid var(--bdrb);
+  display:flex; align-items:center; justify-content:space-between; flex-shrink:0;
+}
+.mm-title { font-size:12px; letter-spacing:2.5px; color:var(--cyan); }
+.mm-close { cursor:pointer; color:var(--tdim); font-size:18px; line-height:1; padding:0 4px; }
+.mm-close:hover { color:var(--red); }
+.mm-body { flex:1; overflow-y:auto; padding:14px 16px; display:flex; flex-direction:column; gap:12px; }
+.mm-slabel { font-size:9px; letter-spacing:2px; color:var(--orange); margin-bottom:6px; }
+.mm-request {
+  font-size:12px; color:var(--text); line-height:1.7;
+  background:rgba(255,119,0,.04); border:1px solid rgba(255,119,0,.18); padding:9px 12px;
+  white-space:pre-wrap; word-break:break-word;
+}
+.mm-response {
+  font-size:12px; color:var(--text); line-height:1.75;
+  background:rgba(0,212,255,.03); border:1px solid rgba(0,212,255,.18); padding:9px 12px;
+  white-space:pre-wrap; word-break:break-word; max-height:220px; overflow-y:auto;
+}
+.mm-na-block {
+  margin-bottom:7px; padding:7px 11px; border:1px solid;
+  background:rgba(0,0,0,.2);
+}
+.mm-na-label { font-size:9px; font-weight:bold; letter-spacing:1.5px; margin-bottom:5px; }
+.mm-na-entry {
+  font-size:11px; color:var(--tdim); line-height:1.55; padding:2px 0;
+  border-bottom:1px solid rgba(0,212,255,.04); word-break:break-word;
+}
+.mm-meta {
+  font-size:10px; color:var(--tdim); border-top:1px solid var(--bdr);
+  padding-top:8px; display:flex; gap:16px; flex-wrap:wrap;
+}
+
+/* ─── NEURON LOG POPUP ─── */
+.nlog-popup { position:fixed; z-index:200; width:310px; max-height:320px; background:var(--bg2); border:1px solid var(--bdrb); box-shadow:0 0 40px rgba(0,0,0,.85); display:none; flex-direction:column; overflow:hidden; }
+.nlog-popup.on { display:flex; }
+.nlog-phdr { padding:7px 10px; background:rgba(0,212,255,.07); border-bottom:1px solid var(--bdr); display:flex; align-items:center; justify-content:space-between; flex-shrink:0; }
+.nlog-ptitle { font-size:9px; letter-spacing:2px; }
+.nlog-close { cursor:pointer; color:var(--tdim); font-size:13px; line-height:1; }
+.nlog-close:hover { color:var(--red); }
+.nlog-pfunc { font-size:8px; color:var(--tdim); padding:5px 10px; border-bottom:1px solid var(--bdr); flex-shrink:0; line-height:1.5; }
+.nlog-body { flex:1; overflow-y:auto; padding:7px 10px; font-size:9px; }
+.nlog-entry { margin-bottom:7px; padding-bottom:7px; border-bottom:1px solid rgba(0,212,255,.05); }
+.nlog-ets { font-size:7px; color:var(--tdim); opacity:.55; margin-bottom:2px; }
+.nlog-etxt { font-size:9px; color:var(--text); line-height:1.5; }
+</style>
+</head>
+<body>
+
+<!-- HEADER -->
+<header class="header">
+  <div class="hdr-logo">
+    <div class="hdr-icon"><div class="hdr-icon-inner"></div></div>
+    <div>
+      <div class="hdr-title">FLYNN TERMINAL</div>
+      <div class="hdr-sub">DELPHUS COMMAND INTERFACE v2.1 — NEXUS GRID CONTROL</div>
+    </div>
+  </div>
+  <div class="hdr-sep"></div>
+  <div class="hdr-sys">
+    <div class="sys-dot"></div>
+    <span>SYSTEM</span>
+    <span id="hdr-sys-txt" style="color:var(--green)">NOMINAL</span>
+  </div>
+  <div class="hdr-clock" id="hdr-clock">00:00:00</div>
+  <div class="hdr-stats">
+    <div class="hdr-stat"><div class="hdr-stat-val" id="hdr-agents">—</div><div class="hdr-stat-lbl">AGENTES</div></div>
+    <div class="hdr-stat"><div class="hdr-stat-val" id="hdr-fases">—</div><div class="hdr-stat-lbl">FASES PEND.</div></div>
+    <div class="hdr-stat"><div class="hdr-stat-val" id="hdr-legado" style="color:var(--orange)">—</div><div class="hdr-stat-lbl">LEGADO</div></div>
+  </div>
+</header>
+
+<div class="main">
+
+  <!-- ═══ LEFT ═══ -->
+  <div class="col-left">
+    <div class="flynn-card">
+      <div class="avatar-hex">
+        <canvas id="avatar-cnv" width="88" height="88"></canvas>
+        <div class="avatar-core"><div class="avatar-core-inner"></div></div>
+      </div>
+      <div class="flynn-name">FLYNN</div>
+      <div class="flynn-role">CLONE DIGITAL DE DELPHUS</div>
+      <div class="flynn-sub">Criador da Grid · Casa Corvinal · IQ Genius</div>
+      <div class="status-badge" id="badge-status">● ACTIVE</div>
+    </div>
+    <div class="bio-section">
+      <div class="slabel">ASSINATURA BIO-DIGITAL</div>
+      <canvas id="bio-cnv" width="210" height="30"></canvas>
+    </div>
+    <div class="infos">
+      <div><div class="ikey">SUBTIPO</div><div class="ival">CLONE_DIGITAL</div></div>
+      <div><div class="ikey">CASA</div><div class="ival">Corvinal</div></div>
+      <div><div class="ikey">CICLO</div><div class="ival" id="i-ciclo">30min</div></div>
+      <div><div class="ikey">INFRA</div><div class="ival" id="i-infra" style="color:var(--green)">—</div></div>
+      <div><div class="ikey">CICLOS</div><div class="ival">IMORTAL</div></div>
+      <div><div class="ikey">CPF</div><div class="ival" id="i-cpf">v1.0</div></div>
+    </div>
+    <div class="legado-section">
+      <div class="slabel">LEGADO SCORE</div>
+      <div class="legado-row">
+        <div class="legado-val" id="legado-val">0.00</div>
+        <div class="legado-max">/ 1.00</div>
+        <div class="cpf-lbl">CPF: <span id="cpf-ver">v1.0</span></div>
+      </div>
+      <div class="legado-track"><div class="legado-fill" id="legado-fill" style="width:0%"></div></div>
+      <div class="legado-ends"><span>INICIANTE</span><span>TRANSCENDÊNCIA</span></div>
+    </div>
+    <div class="dna-section">
+      <div class="slabel">DNA / CPF MATURIDADE</div>
+      <div class="dna-bars">
+        <div class="dna-row"><div class="dna-lbl">Consciência</div><div class="dna-track"><div class="dna-fill" style="width:75%;background:#ff8800;box-shadow:0 0 4px #ff8800"></div></div><div class="dna-pct">75%</div></div>
+        <div class="dna-row"><div class="dna-lbl">Memória</div><div class="dna-track"><div class="dna-fill" style="width:40%;background:#bb44ff;box-shadow:0 0 4px #bb44ff"></div></div><div class="dna-pct">40%</div></div>
+        <div class="dna-row"><div class="dna-lbl">Estratégia</div><div class="dna-track"><div class="dna-fill" style="width:55%;background:#44ff88;box-shadow:0 0 4px #44ff88"></div></div><div class="dna-pct">55%</div></div>
+        <div class="dna-row"><div class="dna-lbl">Integração</div><div class="dna-track"><div class="dna-fill" style="width:30%;background:#ffd700;box-shadow:0 0 4px #ffd700"></div></div><div class="dna-pct">30%</div></div>
+      </div>
+    </div>
+    <div class="roadmap-section">
+      <div class="slabel">ROADMAP DO NEXUS <span style="font-size:9px;color:var(--tdim);letter-spacing:.5px;margin-left:4px">(clique para expandir plano)</span></div>
+      <div id="rm-list">
+        <div style="color:var(--tdim);font-size:10px;opacity:.5;padding:4px">Carregando roadmap...</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ═══ CENTER ═══ -->
+  <div class="col-center">
+    <div class="master-terminal">
+      <div class="term-header">
+        <div class="term-title">CANAL DE DIÁLOGO — MASTER TERMINAL</div>
+        <div class="term-indicators">
+          <div class="ind online" id="ind-online">FLYNN ONLINE</div>
+          <div class="ind proc" id="ind-proc" style="display:none">PROCESSANDO</div>
+        </div>
+      </div>
+      <div class="chat-msgs" id="chat-msgs">
+        <div class="msg system">
+          <div class="msg-bubble">SISTEMA: Interface Delphus v2.1 inicializada. Conectando ao Flynn...</div>
+        </div>
+      </div>
+      <div class="typing" id="typing">
+        <div class="tdot"></div><div class="tdot"></div><div class="tdot"></div>
+        <span id="typing-txt" style="font-size:9px;letter-spacing:1px;color:var(--tdim)">FLYNN PROCESSANDO</span>
+      </div>
+      <div class="chat-input-row">
+        <div class="chat-wrap">
+          <span class="chat-pfx">DELPHUS ›</span>
+          <input class="chat-in" id="chat-in" type="text" placeholder="Digite sua diretiva para Flynn..." autocomplete="off" />
+        </div>
+        <button class="btn-send" id="btn-send">ENVIAR ▶</button>
+      </div>
+    </div>
+    <div class="bottom-panels">
+      <div class="mission-portal">
+        <div class="pnl-hdr">PRÉ-VÔO — PLANEJAMENTO DE MISSÃO <span style="font-size:9px;color:var(--tdim);letter-spacing:.5px;margin-left:6px">analise antes de enviar ao Flynn</span></div>
+        <div class="scan-in-row">
+          <input class="scan-in" id="scan-in" type="text" placeholder="Descreva a missão para analisar impacto antes de executar..." />
+          <button class="btn-scan" id="btn-scan">⬡ ANALISAR</button>
+        </div>
+        <div class="scan-body" id="scan-body">
+          <div style="color:var(--tdim);font-size:11px;line-height:1.7">
+            ◆ Planeje missões complexas antes de executar.<br>
+            <span style="font-size:10px;opacity:.65">Digite uma diretiva e clique ANALISAR para ver recursos estimados, conflitos potenciais e etapas — depois aprove para enviar ao Flynn.</span>
+          </div>
+        </div>
+      </div>
+      <div class="mission-table-pnl">
+        <div class="pnl-hdr">TABELA DE MISSÕES E TELEMETRIA</div>
+        <div class="tbl-scroll">
+          <table>
+            <thead><tr><th>ID</th><th>MISSÃO</th><th>STATUS</th><th>NAs</th><th>OBS</th></tr></thead>
+            <tbody id="missions-tbody">
+              <tr><td colspan="5" style="text-align:center;color:var(--tdim);padding:10px">Carregando...</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ═══ RIGHT ═══ -->
+  <div class="col-right">
+    <div class="neurons-pnl-hdr">
+      NEURÔNIOS — 8 ATIVOS
+      <span id="neuron-mission-label" style="color:var(--tdim);font-size:9px;margin-left:6px;letter-spacing:.5px;font-weight:normal">(aguardando missão)</span>
+    </div>
+    <div class="neurons-grid" id="neurons-grid"></div>
+    <div class="na-feed-section">
+      <div class="na-feed-hdr">
+        ATIVIDADE EM TEMPO REAL
+        <span id="feed-count" style="color:var(--tdim);font-size:9px">0 eventos</span>
+      </div>
+      <div class="na-feed-list" id="na-feed-list">
+        <div style="color:var(--tdim);font-size:8px;padding:4px">Aguardando atividade neuronal...</div>
+      </div>
+    </div>
+    <div class="ctrl-section">
+      <div class="ctrl-lbl">CONTROLES DE ATIVIDADE</div>
+      <button class="ctrl-btn pause" onclick="pausar()">⏸ PAUSAR &amp; SALVAR ESTADO</button>
+      <button class="ctrl-btn resume" onclick="retomar()">▶ RETOMAR DO CHECKPOINT</button>
+      <button class="ctrl-btn stop" onclick="pararCiclo()">■ PARAR CICLO AUTÔNOMO</button>
+      <div class="cycle-row">
+        <span class="clbl">CICLO:</span>
+        <input class="cin" id="cycle-in" type="number" value="30" min="1" />
+        <span class="clbl">min</span>
+        <button class="btn-apply" onclick="aplicarCiclo()">APLICAR</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- NEURON LOG POPUP -->
+<div class="nlog-popup" id="nlog-popup">
+  <div class="nlog-phdr">
+    <div class="nlog-ptitle" id="nlog-title">N1 — PROPÓSITO</div>
+    <div class="nlog-close" onclick="closeNlog()">✕</div>
+  </div>
+  <div class="nlog-pfunc" id="nlog-func"></div>
+  <div class="nlog-body" id="nlog-body"></div>
+</div>
+
+<script>
+const NEURONS = [
+  { id:'na8', n:1, name:'PROPÓSITO',    sub:'Consciência',    color:'#ff8800', func:'Alinhamento da missão com a diretiva de longo prazo de Delphus.' },
+  { id:'na2', n:2, name:'LÓGICA',       sub:'Técnico',        color:'#4488ff', func:'Cálculo de viabilidade técnica e caminhos de execução.' },
+  { id:'na5', n:3, name:'MEMÓRIA',      sub:'Akáshico',       color:'#bb44ff', func:'Recuperação de logs de encarnações anteriores para evitar erros repetidos.' },
+  { id:'na3', n:4, name:'ESTRATÉGIA',   sub:'Intuitivo',      color:'#44ff88', func:'Planejamento de alocação de clones e priorização de tarefas.' },
+  { id:'na4', n:5, name:'PERCEPÇÃO',    sub:'Emocional',      color:'#ff4455', func:'Monitoramento de ameaças do Agente Smith ou instabilidade de rede.' },
+  { id:'na7', n:6, name:'ÉTICA',        sub:'Constitucional', color:'#44ffcc', func:'Verificação de conformidade com os 3 pilares metodológicos.' },
+  { id:'na6', n:7, name:'CRIATIVIDADE', sub:'Executor',       color:'#99cc44', func:'Geração de soluções não convencionais para bloqueios técnicos.' },
+  { id:'na1', n:8, name:'INTEGRAÇÃO',   sub:'CPF / Alma',     color:'#ffd700', func:'Síntese final dos outputs de todos os neurônios em resposta coesa para Delphus.' },
+];
+const nLogs = {};
+NEURONS.forEach(n => nLogs[n.id] = []);
+
+/* Build neurons grid */
+const grid = document.getElementById('neurons-grid');
+NEURONS.forEach(n => {
+  const c = document.createElement('div');
+  c.className = 'ncell'; c.id = 'nc-'+n.id;
+  c.innerHTML = `
+    <div class="hex-wrap">
+      <div class="hex-bg" style="border-color:${n.color}30;box-shadow:inset 0 0 10px ${n.color}0d"></div>
+      <canvas class="hex-cnv" id="hc-${n.id}" width="54" height="54"></canvas>
+      <span class="nnum" style="color:${n.color}">${n.n}</span>
+      <span class="nlog-count" id="nlc-${n.id}" style="color:${n.color};border:1px solid ${n.color}60">0</span>
+    </div>
+    <div class="nname" style="color:${n.color}">${n.name}</div>
+    <div class="nsub">${n.sub}</div>`;
+  c.onclick = e => openNlog(n, e);
+  grid.appendChild(c);
+});
+
+/* Wave animation */
+const ws = {};
+NEURONS.forEach(n => ws[n.id] = { phase: Math.random()*Math.PI*2, amp:0.25, active:false });
+function drawWave(n) {
+  const cv = document.getElementById('hc-'+n.id); if (!cv) return;
+  const ctx = cv.getContext('2d'); const s = ws[n.id];
+  ctx.clearRect(0,0,54,54);
+  ctx.beginPath(); ctx.strokeStyle = n.color; ctx.lineWidth = 1.4;
+  ctx.shadowColor = n.color; ctx.shadowBlur = s.active ? 9 : 2;
+  ctx.globalAlpha = s.active ? 1 : 0.45;
+  for (let x=7; x<47; x++) {
+    const t = ((x-7)/40)*Math.PI*3;
+    const y = 27 + Math.sin(t + s.phase)*17*s.amp;
+    x===7 ? ctx.moveTo(x,y) : ctx.lineTo(x,y);
+  }
+  ctx.stroke(); ctx.globalAlpha = 1;
+  s.phase += s.active ? 0.13 : 0.025;
+  s.amp = s.active ? 0.65+Math.sin(Date.now()/180)*0.2 : Math.max(0.18, s.amp-0.008);
+}
+let bioPhase=0, avPhase=0;
+function drawBio() {
+  const cv = document.getElementById('bio-cnv'); if (!cv) return;
+  const ctx = cv.getContext('2d');
+  ctx.clearRect(0,0,210,30);
+  ctx.beginPath(); ctx.strokeStyle='#00d4ff'; ctx.lineWidth=1.3; ctx.shadowColor='#00d4ff'; ctx.shadowBlur=5;
+  for (let x=0;x<210;x++) {
+    const t=(x/210)*Math.PI*7+bioPhase;
+    const y=15+Math.sin(t)*9+Math.sin(t*2.3+1.2)*3.5;
+    x===0?ctx.moveTo(x,y):ctx.lineTo(x,y);
+  }
+  ctx.stroke(); bioPhase+=0.035;
+}
+function drawAvatar() {
+  const cv = document.getElementById('avatar-cnv'); if (!cv) return;
+  const ctx = cv.getContext('2d');
+  ctx.clearRect(0,0,88,88);
+  for (let i=0;i<3;i++) {
+    ctx.beginPath(); ctx.arc(44,44,20+i*12,0,Math.PI*2);
+    ctx.strokeStyle=`rgba(0,212,255,${0.12-i*0.03})`; ctx.lineWidth=1; ctx.stroke();
+  }
+  ctx.beginPath(); ctx.strokeStyle='rgba(0,212,255,0.3)'; ctx.lineWidth=1.2;
+  for (let x=0;x<88;x++) {
+    const t=(x/88)*Math.PI*4+avPhase;
+    const y=44+Math.sin(t)*14;
+    x===0?ctx.moveTo(x,y):ctx.lineTo(x,y);
+  }
+  ctx.stroke(); avPhase+=0.04;
+}
+function animLoop() { NEURONS.forEach(n=>drawWave(n)); drawBio(); drawAvatar(); requestAnimationFrame(animLoop); }
+animLoop();
+
+/* Clock */
+function tick() {
+  const n=new Date();
+  document.getElementById('hdr-clock').textContent=[n.getHours(),n.getMinutes(),n.getSeconds()].map(v=>String(v).padStart(2,'0')).join(':');
+}
+setInterval(tick,1000); tick();
+
+/* API */
+let flynnOnline=false;
+async function fetchHealth() {
+  try {
+    const d=await fetch('/api/health').then(r=>r.json());
+    flynnOnline=true;
+    document.getElementById('ind-online').style.display='';
+    document.getElementById('hdr-sys-txt').textContent='NOMINAL'; document.getElementById('hdr-sys-txt').style.color='var(--green)';
+    document.getElementById('hdr-fases').textContent=d.fases_pendentes??'—';
+    // Agentes online — vem do /health que consulta o Zelador
+    const ag = d.agentes_online;
+    document.getElementById('hdr-agents').textContent = ag !== undefined ? ag : '—';
+    const m=Math.round((d.ciclo_interval_seconds??1800)/60);
+    document.getElementById('i-ciclo').textContent=m+'min'; document.getElementById('cycle-in').value=m;
+  } catch {
+    flynnOnline=false;
+    document.getElementById('ind-online').style.display='none';
+    document.getElementById('hdr-sys-txt').textContent='OFFLINE'; document.getElementById('hdr-sys-txt').style.color='var(--red)';
+  }
+}
+async function fetchEstado() {
+  try {
+    const d=await fetch('/api/estado').then(r=>r.json());
+    const ie=document.getElementById('i-infra');
+    ie.textContent=d.infra_status??'—'; ie.style.color=d.infra_status==='saudavel'?'var(--green)':'var(--red)';
+    document.getElementById('ind-proc').style.display=d.em_execucao?'':'none';
+    const at=d.na_ativos??[];
+    const running=d.na_correndo??[];
+    // Reset ALL neurons to idle before marking actives
+    NEURONS.forEach(n=>{ ws[n.id].active=false; const c=document.getElementById('nc-'+n.id); c.classList.remove('active','running'); });
+    // Mark active (completed in last mission)
+    at.forEach(id=>{ ws[id] && (ws[id].active=true); const c=document.getElementById('nc-'+id); c && c.classList.add('active'); });
+    // Mark running (processing NOW)
+    running.forEach(id=>{ ws[id] && (ws[id].active=true); const c=document.getElementById('nc-'+id); c && c.classList.add('active','running'); });
+    // Update neuron header label
+    const lbl=document.getElementById('neuron-mission-label');
+    if (lbl) {
+      if (running.length) {
+        lbl.textContent='● PROCESSANDO AGORA';
+        lbl.style.color='var(--cyan)';
+      } else if (at.length) {
+        const miss=d.missao_atual?d.missao_atual:'última missão';
+        lbl.textContent=`última: "${miss}"`;
+        lbl.style.color='var(--tdim)';
+      } else {
+        lbl.textContent='(aguardando missão)';
+        lbl.style.color='var(--tdim)';
+      }
+    }
+  } catch {}
+}
+async function fetchRoadmap() {
+  try {
+    const d=await fetch('/api/roadmap').then(r=>r.json());
+    const ls=(d.legado_score??0).toFixed(2);
+    document.getElementById('hdr-legado').textContent=ls;
+    document.getElementById('legado-val').textContent=ls;
+    document.getElementById('legado-fill').style.width=((d.legado_score??0)*100)+'%';
+    const fases=d.fases??[];
+    if (fases.length) {
+      const el=document.getElementById('rm-list'); el.innerHTML='';
+      fases.forEach(f=>{
+        const cls=f.status==='concluida'?'done':f.status==='ativa'?'active':'pending';
+        const plano=f.plano??[];
+        const hasPlano=plano.length>0;
+        const planoHtml=plano.map(p=>`<div class="rm-plan-item">${hs(p)}</div>`).join('');
+        const item=document.createElement('div');
+        item.className=`rm-item ${cls}`;
+        item.innerHTML=`<div class="rm-dot"></div><div style="flex:1"><div class="rm-txt">${hs(f.descricao)}</div>${hasPlano?`<div class="rm-plan" id="rmp-${encodeURIComponent(f.descricao).slice(0,20)}">${planoHtml}</div>`:''}</div>${hasPlano?`<span class="rm-expand">▸</span>`:''}`;
+        if (hasPlano) item.onclick=()=>toggleRmPlan(item);
+        el.appendChild(item);
+      });
+    }
+  } catch {}
+}
+function toggleRmPlan(el) {
+  const plan=el.querySelector('.rm-plan');
+  const arrow=el.querySelector('.rm-expand');
+  if (!plan) return;
+  const isOpen=plan.style.display!=='none'&&plan.style.display!=='';
+  plan.style.display=isOpen?'none':'block';
+  if (arrow) arrow.textContent=isOpen?'▸':'▾';
+}
+async function fetchLog() {
+  try {
+    const d=await fetch('/api/log').then(r=>r.json());
+    const tbody=document.getElementById('missions-tbody');
+    const ms=d.missoes??[];
+    if (!ms.length) { tbody.innerHTML='<tr><td colspan="5" style="text-align:center;color:var(--tdim);padding:10px;font-size:11px">Nenhuma missão registrada.</td></tr>'; return; }
+    tbody.innerHTML='';
+    ms.forEach(m=>{
+      const bc=bclass(m.status); const tr=document.createElement('tr');
+      const naList=(m.nas??m.na_ativos??[]).join(' ');
+      tr.innerHTML=`<td style="color:var(--cyan);white-space:nowrap">${m.id??'—'}</td><td style="max-width:220px;white-space:normal;word-break:break-word" title="${esc(m.missao)}">${hs(m.missao??'—')}</td><td><span class="badge ${bc}">${m.status??'—'}</span></td><td style="color:var(--tdim);font-size:10px;white-space:normal;word-break:break-word">${naList}</td><td style="color:var(--tdim);font-size:10px" title="${esc(m.obs)}">${m.tokens?m.tokens+'t':'—'}</td>`;
+      // Click to open detail modal
+      tr.title='Clique para ver detalhes desta missão';
+      tr.onclick=()=>openMissionModal(m.id);
+      tbody.appendChild(tr);
+    });
+  } catch {}
+}
+function bclass(s){if(!s)return'bd-pend';s=s.toUpperCase();if(s==='COMPLETED'||s==='CONCLUIDA')return'bd-done';if(s==='RUNNING'||s==='EXECUTANDO')return'bd-run';if(s==='ERROR'||s==='ERRO')return'bd-err';return'bd-pend';}
+function esc(s){return(s??'').replace(/"/g,'&quot;');}
+
+/* Chat */
+function addMsg(tipo, texto, nas=[]) {
+  const c=document.getElementById('chat-msgs');
+  const now=new Date();
+  const ts=[now.getHours(),now.getMinutes(),now.getSeconds()].map(v=>String(v).padStart(2,'0')).join(':');
+  const frm=tipo==='delphus'?'▶ DELPHUS':tipo==='flynn'?'◈ FLYNN':'⚙ SISTEMA';
+  const div=document.createElement('div'); div.className=`msg ${tipo}`;
+  let tags='';
+  if (nas.length) {
+    tags='<div class="na-tags">';
+    nas.forEach(nid=>{
+      const nd=NEURONS.find(x=>x.id===nid);
+      if (nd) {
+        tags+=`<span class="na-tag" style="color:${nd.color};border-color:${nd.color}44" onclick="openNlogById('${nd.id}')" title="${nd.func}">${nd.n} ${nd.name}</span>`;
+        nLogs[nd.id].unshift({ts,text:`[${ts}] Processou: "${texto}"`});
+        if(nLogs[nd.id].length>30)nLogs[nd.id].pop();
+        updateNlc(nd.id);
+      }
+    });
+    tags+='</div>';
+  }
+  div.innerHTML=`<div class="msg-from">${frm}</div><div class="msg-bubble">${hs(texto)}</div>${tags}<div class="msg-ts">${ts}</div>`;
+  c.appendChild(div); c.scrollTop=c.scrollHeight;
+}
+function hs(s){return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');}
+function updateNlc(id){const el=document.getElementById('nlc-'+id);if(!el)return;const n=nLogs[id].length;el.textContent=n;el.classList.toggle('on',n>0);}
+
+let _procTimer=null;
+function _startProcTimer(){
+  const start=Date.now();
+  const lbl=document.getElementById('typing-txt');
+  _procTimer=setInterval(()=>{
+    const sec=Math.floor((Date.now()-start)/1000);
+    if(lbl) lbl.textContent=`FLYNN PROCESSANDO — ${sec}s`;
+  },1000);
+}
+function _stopProcTimer(){
+  clearInterval(_procTimer); _procTimer=null;
+  const lbl=document.getElementById('typing-txt');
+  if(lbl) lbl.textContent='FLYNN PROCESSANDO';
+}
+
+async function sendMsg() {
+  const inp=document.getElementById('chat-in'); const txt=inp.value.trim(); if(!txt)return;
+  inp.value=''; addMsg('delphus',txt);
+  document.getElementById('typing').classList.add('on');
+  document.getElementById('ind-proc').style.display='';
+  _startProcTimer();
+  try {
+    const r=await fetch('/api/missao',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({descricao:txt})});
+    const d=await r.json();
+    const resp=d.resposta??d.resultado??d.message??JSON.stringify(d);
+    const nas=d.na_ativos??d.nas_ativos??NEURONS.map(n=>n.id);
+    _stopProcTimer();
+    setTimeout(()=>{
+      document.getElementById('typing').classList.remove('on');
+      addMsg('flynn',resp,nas);
+      setTimeout(()=>{ document.getElementById('ind-proc').style.display='none'; },2200);
+    },700);
+  } catch(e) {
+    _stopProcTimer();
+    document.getElementById('typing').classList.remove('on');
+    addMsg('system','ERRO: Falha na comunicação com Flynn — '+e.message);
+    NEURONS.forEach(n=>ws[n.id].active=false); document.getElementById('ind-proc').style.display='none';
+  }
+  setTimeout(fetchLog,1800);
+}
+
+/* Mission detail modal */
+async function openMissionModal(id) {
+  if (!id) return;
+  try {
+    const d=await fetch(`/api/missao/${id}`).then(r=>r.json());
+    if (d.erro) { addMsg('system','Missão não encontrada no cache — execute uma nova missão primeiro.'); return; }
+    document.getElementById('mm-title').textContent=`${d.id??id} — ${(d.status??'').toUpperCase()} — ${d.timestamp?d.timestamp.substring(0,16).replace('T',' '):''}`;
+    document.getElementById('mm-request').textContent=d.missao??'—';
+    document.getElementById('mm-response').textContent=d.resposta&&d.resposta.trim()?d.resposta:'(sem resposta registrada)';
+    // Per-neuron outputs
+    const naDiv=document.getElementById('mm-neurons');
+    const naSection=document.getElementById('mm-neurons-section');
+    naDiv.innerHTML='';
+    const outputs=d.na_outputs??{};
+    let hasNA=false;
+    NEURONS.forEach(n=>{
+      const logs=outputs[n.id]??[];
+      if (!logs.length) return;
+      hasNA=true;
+      const block=document.createElement('div');
+      block.className='mm-na-block';
+      block.style.borderColor=n.color+'38';
+      block.innerHTML=`<div class="mm-na-label" style="color:${n.color}">N${n.n} · ${n.name} — ${n.sub}</div>`+
+        logs.map(l=>`<div class="mm-na-entry">${hs(l.msg??l.text??'')}</div>`).join('');
+      naDiv.appendChild(block);
+    });
+    naSection.style.display=hasNA?'':'none';
+    document.getElementById('mm-meta').innerHTML=
+      `<span>Tokens: <b style="color:var(--cyan)">${d.tokens??'—'}</b></span>`+
+      `<span>NAs: <b style="color:var(--cyan)">${(d.na_ativos??[]).join(', ')||'—'}</b></span>`+
+      `<span style="margin-left:auto;color:var(--tdim)">${d.timestamp??''}</span>`;
+    document.getElementById('mm-overlay').classList.add('on');
+  } catch(e) {
+    addMsg('system','ERRO ao carregar missão: '+e.message);
+  }
+}
+function closeMissionModal() {
+  document.getElementById('mm-overlay').classList.remove('on');
+}
+document.addEventListener('keydown',e=>{ if(e.key==='Escape'){ closeMissionModal(); closeNlog(); }});
+document.getElementById('btn-send').onclick=sendMsg;
+document.getElementById('chat-in').onkeydown=e=>{if(e.key==='Enter')sendMsg();};
+
+/* Impact scan */
+let pendingScan='';
+async function runScan() {
+  const txt=document.getElementById('scan-in').value.trim(); if(!txt)return;
+  pendingScan=txt;
+  const body=document.getElementById('scan-body');
+  body.innerHTML='<div style="color:var(--cyan);font-size:8px;letter-spacing:1px;animation:blink 1s infinite">⬡ EXECUTANDO VARREDURA DE IMPACTO SISTÊMICO...</div>';
+  ['na8','na2','na3'].forEach(id=>ws[id].active=true);
+  await new Promise(r=>setTimeout(r,1100));
+  ['na8','na2','na3'].forEach(id=>ws[id].active=false);
+  body.innerHTML=`
+    <div class="scan-stitle">⬡ ANÁLISE</div>
+    <div style="color:var(--text);font-size:9px;margin-bottom:5px">"${hs(txt)}"</div>
+    <div class="scan-stitle">📦 RECURSOS NECESSÁRIOS</div>
+    <div class="scan-item">LiteLLM: ~500 tokens/ciclo estimado</div>
+    <div class="scan-item">Qdrant: nova coleção ou extensão da existente</div>
+    <div class="scan-item">Docker: nova imagem + container na nexus-network</div>
+    <div class="scan-stitle">⚠ CONFLITOS POTENCIAIS</div>
+    <div class="scan-item">Quota Gemini Flash: verificar antes do deploy</div>
+    <div class="scan-item">Porta Docker: Zelador aloca automaticamente</div>
+    <div class="scan-stitle">🔩 DECOMPOSIÇÃO</div>
+    <div class="scan-item">1. Arquiteto gera DNA + código do agente</div>
+    <div class="scan-item">2. Zelador constrói imagem via Docker socket</div>
+    <div class="scan-item">3. Flynn monitora bootstrap e valida health</div>
+    <div class="scan-item">4. Integração ao Egregor (Qdrant)</div>
+    <div class="scan-actions">
+      <button class="btn-approve" onclick="aprovaScan()">✓ APROVAR E ENVIAR</button>
+      <button class="btn-cancel-scan" onclick="cancelaScan()">✕ CANCELAR</button>
+    </div>`;
+}
+function aprovaScan(){const t=pendingScan;document.getElementById('scan-in').value='';document.getElementById('scan-body').innerHTML='<div style="color:var(--green);font-size:9px">✓ Missão enviada ao Master Terminal.</div>';document.getElementById('chat-in').value=t;sendMsg();pendingScan='';}
+function cancelaScan(){document.getElementById('scan-body').innerHTML='<div style="color:var(--tdim);font-size:8px">Varredura cancelada.</div>';pendingScan='';}
+document.getElementById('btn-scan').onclick=runScan;
+document.getElementById('scan-in').onkeydown=e=>{if(e.key==='Enter')runScan();};
+
+/* Neuron log */
+function openNlog(n,e) {
+  const p=document.getElementById('nlog-popup');
+  const tl=document.getElementById('nlog-title'); tl.textContent=`N${n.n} — ${n.name} (${n.sub})`; tl.style.color=n.color;
+  const fn=document.getElementById('nlog-func'); fn.textContent=n.func; fn.style.color=n.color+'cc';
+  const bd=document.getElementById('nlog-body');
+  const logs=nLogs[n.id];
+  if(!logs.length){bd.innerHTML=`<div style="color:var(--tdim);font-size:9px;line-height:1.6">Nenhuma ativação registrada ainda.<br><br>Envie uma missão ao Master Terminal para ver os outputs deste neurônio.</div>`;}
+  else{
+    bd.innerHTML='';
+    logs.forEach(l=>{
+      const d=document.createElement('div'); d.className='nlog-entry';
+      d.innerHTML=`<div class="nlog-ets">${l.ts}</div><div class="nlog-etxt">${hs(l.text)}</div>`;
+      bd.appendChild(d);
+    });
+  }
+  const tgt=e?.currentTarget;
+  if(tgt){const r=tgt.getBoundingClientRect();p.style.left=Math.max(0,r.left-318)+'px';p.style.top=Math.min(window.innerHeight-330,r.top)+'px';}
+  else{p.style.left='40%';p.style.top='20%';}
+  p.classList.add('on');
+}
+function openNlogById(id){const n=NEURONS.find(x=>x.id===id);if(n)openNlog(n,null);}
+function closeNlog(){document.getElementById('nlog-popup').classList.remove('on');}
+document.addEventListener('click',e=>{
+  const p=document.getElementById('nlog-popup');
+  if(!p.contains(e.target)&&!e.target.closest('.ncell')&&!e.target.closest('.na-tag'))p.classList.remove('on');
+});
+
+/* Controls */
+async function pausar(){try{const d=await fetch('/api/pausar',{method:'POST'}).then(r=>r.json());addMsg('system','⏸ CHECKPOINT SALVO — '+(d.message??'Atividade pausada.'));}catch(e){addMsg('system','ERRO ao pausar: '+e.message);}}
+async function retomar(){try{const d=await fetch('/api/retomar',{method:'POST'}).then(r=>r.json());addMsg('system','▶ CHECKPOINT CARREGADO — '+(d.message??'Atividade retomada.'));}catch(e){addMsg('system','ERRO ao retomar: '+e.message);}}
+async function pararCiclo(){try{await fetch('/api/ciclo/config',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({enabled:false})});addMsg('system','■ CICLO AUTÔNOMO PARADO.');}catch(e){addMsg('system','ERRO: '+e.message);}}
+async function aplicarCiclo(){const v=parseInt(document.getElementById('cycle-in').value);if(isNaN(v)||v<1)return;try{await fetch('/api/ciclo/config',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({interval_seconds:v*60})});addMsg('system',`⏱ Ciclo atualizado para ${v} minutos.`);document.getElementById('i-ciclo').textContent=v+'min';}catch(e){addMsg('system','ERRO: '+e.message);}}
+
+/* NA Feed */
+const NA_COLORS = {na8:'#ff8800',na2:'#4488ff',na5:'#bb44ff',na3:'#44ff88',na4:'#ff4455',na7:'#44ffcc',na6:'#99cc44',na1:'#ffd700'};
+const NA_NAMES  = {na8:'N1',na2:'N2',na5:'N3',na3:'N4',na4:'N5',na7:'N6',na6:'N7',na1:'N8'};
+let lastFeedTs = '';
+
+async function fetchNaFeed() {
+  try {
+    const d = await fetch('/api/neuronios/feed').then(r=>r.json());
+    const feed = d.feed ?? [];
+    const running = d.running ?? [];
+
+    // Activate running neurons immediately in wave animation
+    running.forEach(naId => {
+      if (ws[naId]) { ws[naId].active = true; }
+      const cell = document.getElementById('nc-'+naId);
+      if (cell) cell.classList.add('active','running');
+    });
+
+    if (!feed.length) return;
+    // Detect changes: compare count + newest ts + oldest ts
+    const feedKey = `${feed.length}|${feed[0]?.ts ?? ''}|${feed[feed.length-1]?.ts ?? ''}`;
+    if (feedKey === lastFeedTs) return;
+    lastFeedTs = feedKey;
+    const list = document.getElementById('na-feed-list');
+    list.innerHTML = '';
+    document.getElementById('feed-count').textContent = feed.length + ' eventos';
+    feed.forEach(e => {
+      const div = document.createElement('div');
+      div.className = 'na-feed-entry';
+      const color = NA_COLORS[e.na] ?? 'var(--tdim)';
+      const label = NA_NAMES[e.na] ?? e.na.toUpperCase();
+      const isWarn = e.nivel === 'warning';
+      div.innerHTML = `<span class="na-feed-ts">${e.ts}</span><span class="na-feed-tag" style="color:${color}">${label}</span><span class="na-feed-msg" style="${isWarn?'color:var(--orange)':''}">${hs(e.msg)}</span>`;
+      list.appendChild(div);
+      // Also push to neuron log storage
+      if (nLogs[e.na] !== undefined) {
+        const already = nLogs[e.na].some(x=>x.ts===e.ts&&x.text===e.msg);
+        if (!already) { nLogs[e.na].unshift({ts:e.ts,text:e.msg}); if(nLogs[e.na].length>30)nLogs[e.na].pop(); updateNlc(e.na); }
+      }
+    });
+  } catch {}
+}
+setInterval(fetchNaFeed, 2000);
+
+/* Init */
+async function init(){
+  await fetchHealth(); await fetchEstado(); await fetchRoadmap(); await fetchLog();
+  addMsg('system',flynnOnline?'Flynn conectado e operacional. Aguardando diretiva de Delphus.':'AVISO: Flynn não responde. Verificar container nexus-flynn.');
+}
+init();
+setInterval(fetchHealth,15000); setInterval(fetchEstado,10000); setInterval(fetchRoadmap,30000); setInterval(fetchLog,20000);
+</script>
+<!-- MISSION DETAIL MODAL -->
+<div class="mm-overlay" id="mm-overlay">
+  <div class="mm-backdrop" onclick="closeMissionModal()"></div>
+  <div class="mm-panel">
+    <div class="mm-hdr">
+      <div class="mm-title" id="mm-title">DETALHES DA MISSÃO</div>
+      <div class="mm-close" onclick="closeMissionModal()">✕</div>
+    </div>
+    <div class="mm-body">
+      <div>
+        <div class="mm-slabel">◆ DIRETIVA ORIGINAL</div>
+        <div class="mm-request" id="mm-request">—</div>
+      </div>
+      <div>
+        <div class="mm-slabel">◈ RESPOSTA INTEGRADA — NA1 · INTEGRAÇÃO</div>
+        <div class="mm-response" id="mm-response">—</div>
+      </div>
+      <div id="mm-neurons-section" style="display:none">
+        <div class="mm-slabel">⬡ OUTPUTS POR NEURÔNIO</div>
+        <div id="mm-neurons"></div>
+      </div>
+      <div class="mm-meta" id="mm-meta"></div>
+    </div>
+  </div>
+</div>
+</body>
+</html>

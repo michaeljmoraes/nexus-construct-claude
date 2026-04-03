@@ -1,0 +1,117 @@
+- generic [active] [ref=e1]:
+  - banner [ref=e2]:
+    - generic [ref=e3]:
+      - generic [ref=e4]: ◈
+      - generic [ref=e5]:
+        - generic [ref=e6]: DELPHUS OVERSIGHT INTERFACE
+        - generic [ref=e7]: NEXUS CONSTRUCT v1.0 — GRID CONTROL
+    - generic [ref=e8]:
+      - generic [ref=e9]: SYSTEM
+      - generic "Infraestrutura" [ref=e10]
+      - generic "Flynn" [ref=e11]
+      - generic "Zelador" [ref=e12]
+      - generic [ref=e13]: NOMINAL
+    - generic [ref=e14]: 21:57:29
+    - generic [ref=e15]:
+      - generic [ref=e16]: LIVE MAP
+      - generic [ref=e17]: NEXUS GRID CENTRAL
+      - generic [ref=e18]: — agentes
+    - generic [ref=e19]:
+      - generic [ref=e20]:
+        - generic [ref=e21]: —
+        - generic [ref=e22]:
+          - text: TOTAL
+          - text: AGENTS
+      - generic [ref=e23]:
+        - generic [ref=e24]: —
+        - generic [ref=e25]:
+          - text: FASES
+          - text: PENDENTES
+  - main [ref=e26]:
+    - generic [ref=e27]:
+      - generic [ref=e28]: FLYNN — REPRESENTANTE DE DELPHUS
+      - generic [ref=e29]:
+        - generic [ref=e31]: ◈
+        - generic [ref=e32]: FLYNN
+        - generic [ref=e33]: REPRESENTANTE DE DELPHUS
+        - generic [ref=e34]: Clone Digital · Criador da Grid
+        - generic [ref=e38]: VERIFICANDO
+      - generic [ref=e40]: ASSINATURA BIO-DIGITAL
+      - generic [ref=e42]:
+        - generic [ref=e43]:
+          - generic [ref=e44]: SUBTIPO
+          - generic [ref=e45]: CLONE_DIGITAL
+        - generic [ref=e46]:
+          - generic [ref=e47]: CASA
+          - generic [ref=e48]: Corvinal
+        - generic [ref=e49]:
+          - generic [ref=e50]: CICLO
+          - generic [ref=e51]: —
+        - generic [ref=e52]:
+          - generic [ref=e53]: INFRA
+          - generic [ref=e54]: —
+      - generic [ref=e56]: ROADMAP DO NEXUS
+    - generic [ref=e57]:
+      - generic [ref=e58]:
+        - generic [ref=e59]: MISSION LOG & STATUS
+        - table [ref=e61]:
+          - rowgroup [ref=e62]:
+            - row "ID MISSÃO STATUS OBSERVAÇÃO" [ref=e63]:
+              - columnheader "ID" [ref=e64]
+              - columnheader "MISSÃO" [ref=e65]
+              - columnheader "STATUS" [ref=e66]
+              - columnheader "OBSERVAÇÃO" [ref=e67]
+          - rowgroup [ref=e68]:
+            - row "Carregando log..." [ref=e69]:
+              - cell "Carregando log..." [ref=e70]
+      - generic [ref=e71]:
+        - generic [ref=e72]: ATIVIDADE RECENTE — FLYNN
+        - generic [ref=e74]: Aguardando dados do Flynn...
+      - generic [ref=e75]:
+        - generic [ref=e76]:
+          - text: AGENT FLYNN — COGNITIVE NEURON STATUS
+          - generic [ref=e77]: ● ATIVO ● STANDBY
+        - generic [ref=e78]:
+          - generic [ref=e79]:
+            - generic [ref=e83]: PURPOSE
+            - generic [ref=e84]: CONSCIÊNCIA
+          - generic [ref=e85]:
+            - generic [ref=e89]: LOGIC
+            - generic [ref=e90]: TÉCNICO
+          - generic [ref=e91]:
+            - generic [ref=e95]: MEMORY
+            - generic [ref=e96]: MEMÓRIA
+          - generic [ref=e97]:
+            - generic [ref=e101]: STRATEGY
+            - generic [ref=e102]: INTUITIVO
+          - generic [ref=e103]:
+            - generic [ref=e107]: PERCEPTION
+            - generic [ref=e108]: EMOCIONAL
+          - generic [ref=e109]:
+            - generic [ref=e113]: ETHICS
+            - generic [ref=e114]: PRIMITIVO
+          - generic [ref=e115]:
+            - generic [ref=e119]: CREATIVITY
+            - generic [ref=e120]: EXECUTOR
+          - generic [ref=e121]:
+            - generic [ref=e125]: INTEGRATION
+            - generic [ref=e126]: CPF / ALMA
+    - generic [ref=e127]:
+      - generic [ref=e128]:
+        - generic [ref=e129]: FLYNN DIALOGUE — DIRECT LINK
+        - generic [ref=e131]:
+          - generic [ref=e132]: "SYSTEM:"
+          - generic [ref=e133]: Interface Delphus inicializada. Conectando ao Flynn...
+        - generic [ref=e134]:
+          - textbox "Digite sua diretiva para Flynn..." [ref=e135]
+          - button "ENVIAR ▶" [ref=e136] [cursor=pointer]
+      - generic [ref=e137]:
+        - generic [ref=e138]: ◈ CONTROLES DE ATIVIDADE
+        - button "⏸ PAUSAR & SALVAR ESTADO" [ref=e139] [cursor=pointer]
+        - button "▶ RETOMAR DO CHECKPOINT" [ref=e140] [cursor=pointer]
+        - button "■ PARAR CICLO AUTÔNOMO" [ref=e141] [cursor=pointer]
+        - generic [ref=e142]:
+          - generic [ref=e143]: "CICLO:"
+          - spinbutton [ref=e144]: "30"
+          - generic [ref=e145]: min
+          - button "APLICAR" [ref=e146] [cursor=pointer]

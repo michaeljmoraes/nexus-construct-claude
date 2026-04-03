@@ -1,0 +1,392 @@
+name: nexus
+
+services:
+  # ═══════════════════════════════════════════════════════════════
+  # QDRANT - Vector Database (Memória dos Agentes + Egregor)
+  # ═══════════════════════════════════════════════════════════════
+  qdrant:
+    image: qdrant/qdrant:latest
+    container_name: nexus-qdrant
+    ports:
+      - "6333:6333"
+      - "6334:6334"
+    volumes:
+      - qdrant_data:/qdrant/storage
+    environment:
+      - QDRANT__SERVICE__GRPC_PORT=6334
+    restart: unless-stopped
+    networks:
+      - nexus-network
+
+  # ═══════════════════════════════════════════════════════════════
+  # REDIS - Cache, Contexto Curto, Pub/Sub
+  # ═══════════════════════════════════════════════════════════════
+  redis:
+    image: redis:7-alpine
+    container_name: nexus-redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    command: redis-server --appendonly yes
+    restart: unless-stopped
+    networks:
+      - nexus-network
+
+  # ═══════════════════════════════════════════════════════════════
+  # POSTGRES - Banco de dados para LiteLLM + Langfuse
+  # ═══════════════════════════════════════════════════════════════
+  nexus-db:
+    image: postgres:15-alpine
+    container_name: nexus-db
+    environment:
+      POSTGRES_DB: nexus
+      POSTGRES_USER: nexus
+      POSTGRES_PASSWORD: nexus_password_change_me
+    volumes:
+      - nexus_db_data:/var/lib/postgresql/data
+    restart: unless-stopped
+    networks:
+      - nexus-network
+
+  # ═══════════════════════════════════════════════════════════════
+  # N8N - Orquestração e Automação
+  # ═══════════════════════════════════════════════════════════════
+  n8n:
+    image: n8nio/n8n:latest
+    container_name: nexus-n8n
+    ports:
+      - "5678:5678"
+    environment:
+      - N8N_BASIC_AUTH_ACTIVE=true
+      - N8N_BASIC_AUTH_USER=admin
+      - N8N_BASIC_AUTH_PASSWORD=nexus_n8n_password
+      - N8N_HOST=localhost
+      - N8N_PORT=5678
+      - N8N_PROTOCOL=http
+      - WEBHOOK_URL=http://localhost:5678/
+      - GENERIC_TIMEZONE=America/Sao_Paulo
+    volumes:
+      - n8n_data:/home/node/.n8n
+    restart: unless-stopped
+    networks:
+      - nexus-network
+
+  # ═══════════════════════════════════════════════════════════════
+  # LITELLM - Gateway Unificado para LLMs
+  # ═══════════════════════════════════════════════════════════════
+  litellm:
+    image: litellm/litellm:latest
+    container_name: nexus-litellm
+    ports:
+      - "4000:4000"
+    volumes:
+      - ../config/litellm_config.yaml:/app/config.yaml
+    env_file:
+      - ../.env
+    environment:
+      - DATABASE_URL=postgresql://nexus:nexus_password_change_me@nexus-db:5432/nexus
+      - LITELLM_MASTER_KEY=nexus_PrFowUHGxClg9IqespXKEJB7zihvtcAn
+    command: --config /app/config.yaml --port 4000
+    restart: unless-stopped
+    networks:
+      - nexus-network
+    depends_on:
+      - nexus-db
+      - redis
+
+  # ═══════════════════════════════════════════════════════════════
+  # LANGFUSE - Observabilidade LLM (self-hosted)
+  # UI: http://localhost:3000
+  # ═══════════════════════════════════════════════════════════════
+  langfuse-db:
+    image: postgres:15-alpine
+    container_name: nexus-langfuse-db
+    environment:
+      POSTGRES_DB: langfuse
+      POSTGRES_USER: langfuse
+      POSTGRES_PASSWORD: langfuse_password_change_me
+    volumes:
+      - langfuse_db_data:/var/lib/postgresql/data
+    restart: unless-stopped
+    networks:
+      - nexus-network
+
+  langfuse:
+    image: langfuse/langfuse:2
+    container_name: nexus-langfuse
+    ports:
+      - "3000:3000"
+    environment:
+      - DATABASE_URL=postgresql://langfuse:langfuse_password_change_me@langfuse-db:5432/langfuse
+      - NEXTAUTH_SECRET=nexus_langfuse_secret_change_me
+      - SALT=nexus_langfuse_salt_change_me
+      - NEXTAUTH_URL=http://localhost:3000
+      - TELEMETRY_ENABLED=false
+      - LANGFUSE_ENABLE_EXPERIMENTAL_FEATURES=true
+    restart: unless-stopped
+    networks:
+      - nexus-network
+    depends_on:
+      - langfuse-db
+
+  # ═══════════════════════════════════════════════════════════════
+  # GRAFANA - Dashboards e Métricas
+  # ═══════════════════════════════════════════════════════════════
+  grafana:
+    image: grafana/grafana:latest
+    container_name: nexus-grafana
+    ports:
+      - "3001:3000"
+    environment:
+      - GF_SECURITY_ADMIN_USER=admin
+      - GF_SECURITY_ADMIN_PASSWORD=nexus_grafana_password
+      - GF_INSTALL_PLUGINS=redis-datasource
+    volumes:
+      - grafana_data:/var/lib/grafana
+    restart: unless-stopped
+    networks:
+      - nexus-network
+    depends_on:
+      - redis
+
+# ═══════════════════════════════════════════════════════════════
+# FUNDADORES — Containers isolados (1 agente = 1 container)
+# ═══════════════════════════════════════════════════════════════
+  # build context = raiz do projeto (../) para acessar shared/
+  zelador:
+    build:
+      context: ..
+      dockerfile: agents/cosmology/zelador/Dockerfile
+    container_name: nexus-zelador
+    ports:
+      - "9002:9002"
+    env_file:
+      - ../.env
+    environment:
+      - QDRANT_HOST=http://qdrant:6333
+      - REDIS_HOST=redis
+      - REDIS_PORT=6379
+      - LITELLM_HOST=http://litellm:4000
+      - OLLAMA_HOST=http://host.docker.internal:11434
+      - N8N_HOST=http://n8n:5678
+      - OBSIDIAN_VAULT_PATH=/vault
+      - ZELADOR_PORT=9002
+      - WORLD_HTTP_URL=http://nexus-world:8200
+    volumes:
+      - obsidian_vault:/vault
+      - /var/run/docker.sock:/var/run/docker.sock  # Docker SDK — implantação de agentes
+      - ../agents:/app/agents                       # acesso ao código dos agentes para build
+      - ../shared:/app/shared                       # shared libs para incluir no contexto do build
+    restart: unless-stopped
+    networks:
+      - nexus-network
+    depends_on:
+      - qdrant
+      - redis
+
+  arquiteto:
+    build:
+      context: ..
+      dockerfile: agents/cosmology/arquiteto/Dockerfile
+    container_name: nexus-arquiteto
+    ports:
+      - "8100:8100"
+    env_file:
+      - ../.env
+    environment:
+      - QDRANT_HOST=http://qdrant:6333
+      - REDIS_HOST=redis
+      - OLLAMA_HOST=http://host.docker.internal:11434
+      - LITELLM_URL=http://litellm:4000
+      - ZELADOR_URL=http://zelador:9002
+      - OBSIDIAN_VAULT_PATH=/vault
+      - ARQUITETO_PORT=8100
+      - WORLD_HTTP_URL=http://nexus-world:8200
+    volumes:
+      - obsidian_vault:/vault
+      - ../agents:/agents   # acesso para gerar código de novos agentes
+    restart: unless-stopped
+    networks:
+      - nexus-network
+    depends_on:
+      - qdrant
+      - redis
+      - litellm
+      - zelador
+
+  oraculo:
+    build:
+      context: ..
+      dockerfile: agents/cosmology/oraculo/Dockerfile
+    container_name: nexus-oraculo
+    ports:
+      - "8101:8101"
+    env_file:
+      - ../.env
+    environment:
+      - QDRANT_HOST=http://qdrant:6333
+      - REDIS_HOST=redis
+      - OLLAMA_HOST=http://host.docker.internal:11434
+      - LITELLM_URL=http://litellm:4000
+      - DEM_URL=http://deus_ex_machina:8114
+      - OBSIDIAN_VAULT_PATH=/vault
+      - ORACULO_PORT=8101
+      - WORLD_HTTP_URL=http://nexus-world:8200
+    volumes:
+      - obsidian_vault:/vault
+    restart: unless-stopped
+    networks:
+      - nexus-network
+    depends_on:
+      - qdrant
+      - redis
+      - litellm
+
+  deus_ex_machina:
+    build:
+      context: ..
+      dockerfile: agents/cosmology/deus_ex_machina/Dockerfile
+    container_name: nexus-dem
+    ports:
+      - "8114:8114"
+    env_file:
+      - ../.env
+    environment:
+      - QDRANT_HOST=http://qdrant:6333
+      - REDIS_HOST=redis
+      - OLLAMA_HOST=http://host.docker.internal:11434
+      - LITELLM_URL=http://litellm:4000
+      - ARQUITETO_URL=http://arquiteto:8100
+      - OBSIDIAN_VAULT_PATH=/vault
+      - DEM_PORT=8114
+      - WORLD_HTTP_URL=http://nexus-world:8200
+    volumes:
+      - obsidian_vault:/vault
+    restart: unless-stopped
+    networks:
+      - nexus-network
+    depends_on:
+      - qdrant
+      - redis
+      - litellm
+      - oraculo
+
+  story:
+    build:
+      context: ..
+      dockerfile: agents/story/Dockerfile
+    container_name: nexus-story
+    ports:
+      - "8001:8001"
+    env_file:
+      - ../.env
+    environment:
+      - QDRANT_HOST=http://qdrant:6333
+      - REDIS_HOST=redis
+      - OLLAMA_HOST=http://host.docker.internal:11434
+      - LITELLM_URL=http://litellm:4000
+      - OBSIDIAN_VAULT_PATH=/vault
+      - STORY_PORT=8001
+      - WORLD_HTTP_URL=http://nexus-world:8200
+    volumes:
+      - obsidian_vault:/vault
+    restart: unless-stopped
+    networks:
+      - nexus-network
+    depends_on:
+      - qdrant
+      - redis
+      - litellm
+      - zelador
+
+  researcher:
+    build:
+      context: ..
+      dockerfile: agents/researcher/Dockerfile
+    container_name: nexus-researcher
+    ports:
+      - "8002:8002"
+    env_file:
+      - ../.env
+    environment:
+      - QDRANT_HOST=http://qdrant:6333
+      - REDIS_HOST=redis
+      - OLLAMA_HOST=http://host.docker.internal:11434
+      - LITELLM_URL=http://litellm:4000
+      - OBSIDIAN_VAULT_PATH=/vault
+      - RESEARCHER_PORT=8002
+      - WORLD_HTTP_URL=http://nexus-world:8200
+    volumes:
+      - obsidian_vault:/vault
+    restart: unless-stopped
+    networks:
+      - nexus-network
+    depends_on:
+      - qdrant
+      - redis
+      - litellm
+      - zelador
+
+  flynn:
+    build:
+      context: ..
+      dockerfile: agents/flynn/Dockerfile
+    container_name: nexus-flynn
+    ports:
+      - "8090:8090"
+      - "8091:8091"  # Delphus Oversight Interface (painel)
+    env_file:
+      - ../.env
+    environment:
+      - QDRANT_HOST=http://qdrant:6333
+      - REDIS_HOST=redis
+      - OLLAMA_HOST=http://host.docker.internal:11434
+      - LITELLM_URL=http://litellm:4000
+      - OBSIDIAN_VAULT_PATH=/vault
+      - FLYNN_PORT=8090
+      - ZELADOR_URL=http://nexus-zelador:9002
+      - ARQUITETO_URL=http://nexus-arquiteto:8100
+      - DEM_URL=http://nexus-dem:8114
+      - WORLD_HTTP_URL=http://nexus-world:8200
+    volumes:
+      - obsidian_vault:/vault
+      - ../agents/flynn/scripts:/app/scripts
+      - ../agents/flynn/disc.yaml:/app/disc.yaml
+      - ../agents/flynn/static:/app/static
+    restart: unless-stopped
+    networks:
+      - nexus-network
+    depends_on:
+      - qdrant
+      - redis
+      - litellm
+      - zelador
+      - arquiteto
+
+# ═══════════════════════════════════════════════════════════════
+# VOLUMES
+# ═══════════════════════════════════════════════════════════════
+volumes:
+  qdrant_data:
+    name: nexus-qdrant-data
+  redis_data:
+    name: nexus-redis-data
+  nexus_db_data:
+    name: nexus-db-data
+  n8n_data:
+    name: nexus-n8n-data
+  grafana_data:
+    name: nexus-grafana-data
+  langfuse_db_data:
+    name: nexus-langfuse-db-data
+  obsidian_vault:
+    name: nexus-obsidian-vault
+
+# ═══════════════════════════════════════════════════════════════
+# NETWORK
+# ═══════════════════════════════════════════════════════════════
+networks:
+  nexus-network:
+    name: nexus-network
+    driver: bridge

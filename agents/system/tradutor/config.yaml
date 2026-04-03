@@ -1,0 +1,8 @@
+name: tradutor
+tipo: programa_sistema
+porta: 9005
+modelo: mistral-local
+governado_por: deus_ex_machina
+proposito: "Traduzir mensagens entre agentes com perfis neurológicos diferentes. Facilitar comunicação."
+neuro_ativos: [na1_cpf, na2_tecnico, na3_intuitivo, na4_emocional, na5_memoria]
+restart: always

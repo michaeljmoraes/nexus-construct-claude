@@ -1,0 +1,8 @@
+name: contador
+tipo: programa_sistema
+porta: 9001
+modelo: mistral-local
+governado_por: deus_ex_machina
+proposito: "Monitorar custos, ciclos e ROI de todos os agentes da civilização."
+neuro_ativos: [na1_cpf, na2_tecnico, na5_memoria, na6_executor]
+restart: always
