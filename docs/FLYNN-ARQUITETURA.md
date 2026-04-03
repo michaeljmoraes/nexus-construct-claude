@@ -295,7 +295,7 @@ Principais pontos:
 ### Compose
 
 - [infra/docker-compose.yml](../infra/docker-compose.yml)
-- [infra/docker-compose-mundo.yml](../infra/docker-compose-mundo.yml)
+- [infra/docker-compose-world.yml](../infra/docker-compose-world.yml)
 
 O Flynn depende do núcleo do Nexus, do Zelador, do Qdrant, do LiteLLM e do mundo visual.
 

@@ -129,7 +129,7 @@ REPO_RULES: tuple[LayoutRule, ...] = (
     LayoutRule(path=Path(".claude"), required_files=("CLAUDE.md",), notes="Project instruction source."),
     LayoutRule(path=Path(".github"), required_files=("copilot-instructions.md",), notes="VS Code / Copilot instructions."),
     LayoutRule(path=Path("docs"), required_files=("PROJECT-CONTEXT-SCAN.md", "ESTADO-TECNICO-ATUAL.md"), notes="Context and status documents."),
-    LayoutRule(path=Path("infra"), required_files=("docker-compose.yml", "docker-compose-sistema.yml", "docker-compose-mundo.yml", "toolbox.md"), notes="Operational layer."),
+    LayoutRule(path=Path("infra"), required_files=("docker-compose.yml", "docker-compose-system.yml", "docker-compose-world.yml", "toolbox.md"), notes="Operational layer."),
     LayoutRule(path=Path("config"), required_files=("litellm_config.yaml",), notes="Model routing config."),
     LayoutRule(path=Path("shared"), required_dirs=("obsidian", "arquiteto"), notes="Shared libraries."),
     LayoutRule(path=Path("world"), required_files=("world_server.js", "agent_bot.js", "dashboard.js", "Dockerfile", "Dockerfile.dashboard"), notes="Visual world stack."),

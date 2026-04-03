@@ -1,0 +1,222 @@
+﻿# Analise SVG - nexus_implementation_detailed
+
+- Arquivo: docs/nexus_implementation_detailed.svg
+- Total de strings extraÃ­das (Ãºnicas): 164
+- Strings com palavras-chave arquiteturais: 46
+- Gerado em: 2026-04-03 17:40:34
+
+## Strings-chave (amostra)
+
+- [agent, agente] ✓ 32 agentes no Grafana
+- [docker] ✓ docker --version OK
+- [agent, agente] ✓ Grafana: 4 agentes ativos
+- [agent, agente] ✓ Obsidian: 4 entradas em agentes/
+- [smith] ✓ Smith último, isolado
+- [agent, agente] 32 agentes em sequência
+- [agent, agente] 7 NeuroAgentes gerados
+- [agent, agente] agentes evoluem
+- [biblioteca] biblioteca cresce
+- [biblioteca, vila] biblioteca/ vilas/ cronologia/
+- [compose] compose 1
+- [compose] compose 2
+- [biblioteca, compose] compose 2 — Biblioteca
+- [compose] compose 3
+- [compose, pentest] compose 3 — pentest
+- [compose] compose 4
+- [compose, vila] compose 4 — 1ª vila
+- [compose] compose 5
+- [docker] Docker Desktop (WSL2 backend)
+- [compose, docker] docker-compose núcleo
+- [core] Egregor + Legado Score
+- [agent, agente] estrutura: agentes/ egregor/
+- [fase] Fase 0
+- [fase] Fase 1
+- [fase] fase 1+
+- [fase] Fase 2
+- [fase] Fase 3
+- [fase] fase 3+
+- [fase] fase 5+
+- [fase] fase 7+
+- [fase] fase 8+
+- [agent, agente] Mindcraft: 1 bot/agente
+- [biblioteca] nexus-biblioteca
+- [pentest] nexus-pentest
+- [vila] nexus-vila-X
+- [compose] os 5 composes — quando cada um sobe
+- [compose] parar compose 1 (núcleo)
+- [agent, agente] POST :8100/criar-agente
+- [agent, agente] profiles/ por agente
+- [core] shared/legado_score/calculator.py
+- [smith] Smith + 4 Chapéus prontos
+- [vila] vault /vault/vila-{nome}
+- [vila] vila deve continuar operando
+- [vila] VILA_NOME= NICHO=
+- [vila] vilas nascem
+- [fase] visão detalhada — o que implementar em cada fase
+
+## Amostra geral de conteÃºdo textual
+
+- ✓ :8099/health → isolado OK
+- ✓ :8101/validar-proposito OK
+- ✓ :9101/alas → 8 Alas OK
+- ✓ 1º ataque de teste
+- ✓ 32 agentes no Grafana
+- ✓ 4 fundadores vivos
+- ✓ avatares visíveis no mundo
+- ✓ claude doctor → tudo OK
+- ✓ curl :8100/health → saudável
+- ✓ curl :9002/health → saudável
+- ✓ docker --version OK
+- ✓ Egregor coletivo ativo
+- ✓ egregor.contribuir() OK
+- ✓ Egregora inicia no vault
+- ✓ Grafana dashboard abre
+- ✓ Grafana: 4 agentes ativos
+- ✓ Grafana: ciclos visíveis
+- ✓ Langfuse projeto criado
+- ✓ Langfuse: nascimentos logados
+- ✓ Minecraft Windows conecta
+- ✓ missões continuam
+- ✓ n8n acessível
+- ✓ Obsidian /egregor/ atualiza
+- ✓ Obsidian recebe 1ª escrita
+- ✓ Obsidian: 4 entradas em agentes/
+- ✓ Oráculo + Arquiteto se comunicam
+- ✓ outbox SQLite acumulando
+- ✓ Protocolo Desafio ativo
+- ✓ Rastreador scan funcionando
+- ✓ Sentinela detecta modo
+- ✓ Smith último, isolado
+- ✓ switch manual testado
+- ✓ todos os health checks OK
+- ✓ vault abre sem erros
+- 1. Guardião Ambientes
+- 1ª missão real enviada
+- 2. Vigília + Deployment
+- 3. Chapéu Azul (defesa)
+- 32 agentes em sequência
+- 4. Auditor + Sintetizador
+- 5. Restantes sob demanda
+- 7 NeuroAgentes gerados
+- 8 Alas atualizadas
+- 9 programas :9101–:9109
+- agentes evoluem
+- ANTHROPIC_API_KEY no .env
+- Arquiteto + Oráculo → DEM :8114
+- Arquiteto → Curator :8102
+- Arquiteto → Oráculo :8101
+- biblioteca cresce
+- biblioteca/ vilas/ cronologia/
+- Blackbox.ai assume LLM
+- BLACKBOX_API_KEY no .env
+- bootstrap autônomo
+- cada uma autônoma
+- casa: corvinal
+- casa: sonserina
+- ciclo contínuo — a civilização se auto-mantém
+- Claude ↔ Blackbox
+- Claude Code Windows
+- compose 1
+- compose 2
+- compose 2 — Biblioteca
+- compose 3
+- compose 3 — pentest
+- compose 4
+- compose 4 — 1ª vila
+- compose 5
+- CPF migra modelo
+- criar vault C:\vaults\nexus
+- Curator registra cada nascimento
+- DNA: Marie Curie + Feynman
+- DNA: Oráculo Matrix
+- Docker Desktop (WSL2 backend)
+- docker-compose núcleo
+- Egregor + Legado Score
+- escrever dna.yaml hardcoded
+- estrutura: agentes/ egregor/
+- F4-F5
+- F6-F7
+- Fase 0
+- Fase 1
+- fase 1+
+- Fase 2
+- Fase 3
+- fase 3+
+- fase 5+
+- fase 7+
+- fase 8+
+- Git for Windows obrigatório
+- governança dos Programas ativa
+- Grafana :3001
+- instalar Obsidian Windows
+- Instrução 5
+- Instrução 50 — ordem:
+- Instrução 51 por negócio
+- irm claude.ai/install.ps1 | iex
+- Langfuse :3000
+- LiteLLM :4000 CouchDB :5984
+- LiteLLM como api_url dos bots
+- Mindcraft: 1 bot/agente
+- Minecraft vivo
+- minecraft-server no núcleo
+- mistral:7b qwen2.5:7b
+- Morpheus + Trinity primeiro
+- n8n :5678
+- n8n local configurado
+- n8n: civilization_bootstrap.json
+- NÃO sobe automaticamente
+- NATS :4222
+- nexus-biblioteca
+- nexus-cloud
+- nexus-nucleo
+- nexus-pentest
+- nexus-vila-X
+- observabilidade
+- Obsidian + LiveSync
+- Ollama: pull modelos
+- opcional
+- Oráculo valida cada DNA
+- os 5 composes — quando cada um sobe
+- parar compose 1 (núcleo)
+- phi3:mini deepseek-coder:6.7b
+- plugins: dataview, git, livesync
+- por negócio
+- POST :8100/criar-agente
+- Postgres :5432 Ollama :11434
+- profiles/ por agente
+- Programas de Sistema
+- Prometheus :9090
+- Protocolo Desafio
+- proxy controlado: 10 ataques/h
+- Qdrant indexado por Ala
+- Rastreador scan diário
+- Redis :6379 Qdrant :6333
+- scan diário configurado
+- script Python vigia_tokens.py
+- sempre
+- Sentinela → modo Autônomo
+- settings.json configurado
+- shared/egregor/egregor.py
+- shared/egregor/erro_fertil.py
+- shared/legado_score/calculator.py
+- Smith + 4 Chapéus prontos
+- sob demanda
+- sob demanda explícita
+- stack própria sobe
+- Story :8001 via DNA Lab
+- Story + bootstrap.yaml
+- Task Scheduler Windows
+- teste de autonomia
+- tokens gerenciados
+- Traefik :80/:8080
+- validação de propósito ativa
+- vault /vault/vila-{nome}
+- vault 8 Alas criadas
+- Vigia de Tokens
+- vila deve continuar operando
+- VILA_NOME= NICHO=
+- vilas nascem
+- visão detalhada — o que implementar em cada fase
+- VSCode + extensão Claude Code
+- Zelador :9002 Arquiteto :8100
+- Zelador + Arquiteto

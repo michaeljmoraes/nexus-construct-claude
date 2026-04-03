@@ -1,0 +1,314 @@
+name: nexus-core
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# AGENTES CENTRAIS — Nexus Core
+# Fundadores (Cosmologia) + Agentes Pessoa (Casa Gryffindor)
+# Operador: Delphus
+#
+# Dependências externas (rodam em stacks separados):
+#   - nexus-core-infra: qdrant, redis, postgres, n8n, litellm, langfuse, grafana
+#   - Network: nexus-network (compartilhada)
+# ═══════════════════════════════════════════════════════════════════════════════
+
+services:
+
+# ═══════════════════════════════════════════════════════════════
+# FUNDADORES — Containers isolados (1 agente = 1 container)
+# ═══════════════════════════════════════════════════════════════
+  # build context = raiz do projeto (../) para acessar shared/
+  founder-zelador:
+    build:
+      context: ..
+      dockerfile: agents/cosmology/zelador/Dockerfile
+    container_name: founder-zelador
+    labels:
+      - nexus.kind=agent
+      - nexus.domain=core
+      - nexus.layer=founders
+      - nexus.agent_class=founder
+      - nexus.agent_name=zelador
+      - nexus.operator=delphus
+      - com.docker.compose.project=nexus-core
+      - com.docker.compose.service=founder-zelador
+    ports:
+      - "9002:9002"
+    env_file:
+      - ../.env
+    environment:
+      - QDRANT_HOST=http://infra-qdrant:6333
+      - REDIS_HOST=infra-redis
+      - REDIS_PORT=6379
+      - LITELLM_HOST=http://infra-litellm:4000
+      - OLLAMA_HOST=http://host.docker.internal:11434
+      - N8N_HOST=http://infra-n8n:5678
+      - OBSIDIAN_VAULT_PATH=/vault
+      - ZELADOR_PORT=9002
+      - WORLD_HTTP_URL=http://visual-world-server:8200
+    volumes:
+      - obsidian_vault:/vault
+      - /var/run/docker.sock:/var/run/docker.sock  # Docker SDK — implantação de agentes
+      - ../agents:/app/agents                       # acesso ao código dos agentes para build
+      - ../shared:/app/shared                       # shared libs para incluir no contexto do build
+      - ../infra:/app/infra                         # persistência do compose de onboarding no host
+    restart: unless-stopped
+    networks:
+      nexus-network:
+        aliases:
+          - founder-zelador
+          - zelador
+          - nexus-zelador
+
+  founder-arquiteto:
+    build:
+      context: ..
+      dockerfile: agents/cosmology/arquiteto/Dockerfile
+    container_name: founder-arquiteto
+    labels:
+      - nexus.kind=agent
+      - nexus.domain=core
+      - nexus.layer=founders
+      - nexus.agent_class=founder
+      - nexus.agent_name=arquiteto
+      - nexus.operator=delphus
+      - com.docker.compose.project=nexus-core
+      - com.docker.compose.service=founder-arquiteto
+    ports:
+      - "8100:8100"
+    env_file:
+      - ../.env
+    environment:
+      - QDRANT_HOST=http://infra-qdrant:6333
+      - REDIS_HOST=infra-redis
+      - OLLAMA_HOST=http://host.docker.internal:11434
+      - LITELLM_URL=http://infra-litellm:4000
+      - ZELADOR_URL=http://founder-zelador:9002
+      - OBSIDIAN_VAULT_PATH=/vault
+      - ARQUITETO_PORT=8100
+      - WORLD_HTTP_URL=http://visual-world-server:8200
+    volumes:
+      - obsidian_vault:/vault
+      - ../agents:/app/agents   # acesso para gerar código de novos agentes
+    restart: unless-stopped
+    networks:
+      nexus-network:
+        aliases:
+          - founder-arquiteto
+          - arquiteto
+          - nexus-arquiteto
+    depends_on:
+      - founder-zelador
+
+  founder-oraculo:
+    build:
+      context: ..
+      dockerfile: agents/cosmology/oraculo/Dockerfile
+    container_name: founder-oraculo
+    labels:
+      - nexus.kind=agent
+      - nexus.domain=core
+      - nexus.layer=founders
+      - nexus.agent_class=founder
+      - nexus.agent_name=oraculo
+      - nexus.operator=delphus
+      - com.docker.compose.project=nexus-core
+      - com.docker.compose.service=founder-oraculo
+    ports:
+      - "8101:8101"
+    env_file:
+      - ../.env
+    environment:
+      - QDRANT_HOST=http://infra-qdrant:6333
+      - REDIS_HOST=infra-redis
+      - OLLAMA_HOST=http://host.docker.internal:11434
+      - LITELLM_URL=http://infra-litellm:4000
+      - DEM_URL=http://founder-deus_ex_machina:8114
+      - OBSIDIAN_VAULT_PATH=/vault
+      - ORACULO_PORT=8101
+      - WORLD_HTTP_URL=http://visual-world-server:8200
+    volumes:
+      - obsidian_vault:/vault
+    restart: unless-stopped
+    networks:
+      nexus-network:
+        aliases:
+          - founder-oraculo
+          - oraculo
+          - nexus-oraculo
+
+  founder-deus_ex_machina:
+    build:
+      context: ..
+      dockerfile: agents/cosmology/deus_ex_machina/Dockerfile
+    container_name: founder-deus_ex_machina
+    labels:
+      - nexus.kind=agent
+      - nexus.domain=core
+      - nexus.layer=founders
+      - nexus.agent_class=founder
+      - nexus.agent_name=deus_ex_machina
+      - nexus.operator=delphus
+      - com.docker.compose.project=nexus-core
+      - com.docker.compose.service=founder-deus_ex_machina
+    ports:
+      - "8114:8114"
+    env_file:
+      - ../.env
+    environment:
+      - QDRANT_HOST=http://infra-qdrant:6333
+      - REDIS_HOST=infra-redis
+      - OLLAMA_HOST=http://host.docker.internal:11434
+      - LITELLM_URL=http://infra-litellm:4000
+      - ARQUITETO_URL=http://founder-arquiteto:8100
+      - OBSIDIAN_VAULT_PATH=/vault
+      - DEM_PORT=8114
+      - WORLD_HTTP_URL=http://visual-world-server:8200
+    volumes:
+      - obsidian_vault:/vault
+    restart: unless-stopped
+    networks:
+      nexus-network:
+        aliases:
+          - founder-deus_ex_machina
+          - deus_ex_machina
+          - nexus-dem
+    depends_on:
+      - founder-oraculo
+
+  genysis-story:
+    build:
+      context: ..
+      dockerfile: agents/story/Dockerfile
+    container_name: genysis-story
+    labels:
+      - nexus.kind=agent
+      - nexus.domain=core
+      - nexus.layer=persons
+      - nexus.agent_class=person
+      - nexus.agent_name=genysis-story
+      - nexus.operator=delphus
+      - com.docker.compose.project=nexus-core
+      - com.docker.compose.service=genysis-story
+    ports:
+      - "8001:8001"
+    env_file:
+      - ../.env
+    environment:
+      - QDRANT_HOST=http://infra-qdrant:6333
+      - REDIS_HOST=infra-redis
+      - OLLAMA_HOST=http://host.docker.internal:11434
+      - LITELLM_URL=http://infra-litellm:4000
+      - OBSIDIAN_VAULT_PATH=/vault
+      - STORY_PORT=8001
+      - WORLD_HTTP_URL=http://visual-world-server:8200
+    volumes:
+      - obsidian_vault:/vault
+    restart: unless-stopped
+    networks:
+      nexus-network:
+        aliases:
+          - genysis-story
+          - person-story
+          - story
+          - nexus-story
+    depends_on:
+      - founder-zelador
+
+  person-researcher:
+    build:
+      context: ..
+      dockerfile: agents/researcher/Dockerfile
+    container_name: person-researcher
+    labels:
+      - nexus.kind=agent
+      - nexus.domain=core
+      - nexus.layer=persons
+      - nexus.agent_class=person
+      - nexus.agent_name=researcher
+      - nexus.operator=delphus
+      - com.docker.compose.project=nexus-core
+      - com.docker.compose.service=person-researcher
+    ports:
+      - "8002:8002"
+    env_file:
+      - ../.env
+    environment:
+      - QDRANT_HOST=http://infra-qdrant:6333
+      - REDIS_HOST=infra-redis
+      - OLLAMA_HOST=http://host.docker.internal:11434
+      - LITELLM_URL=http://infra-litellm:4000
+      - OBSIDIAN_VAULT_PATH=/vault
+      - RESEARCHER_PORT=8002
+      - WORLD_HTTP_URL=http://visual-world-server:8200
+    volumes:
+      - obsidian_vault:/vault
+    restart: unless-stopped
+    networks:
+      nexus-network:
+        aliases:
+          - person-researcher
+          - researcher
+          - nexus-researcher
+    depends_on:
+      - founder-zelador
+
+  avatar-flynn:
+    build:
+      context: ..
+      dockerfile: agents/flynn/Dockerfile
+    container_name: avatar-flynn
+    labels:
+      - nexus.kind=agent
+      - nexus.domain=core
+      - nexus.layer=persons
+      - nexus.agent_class=person
+      - nexus.agent_name=flynn
+      - nexus.operator=delphus
+      - com.docker.compose.project=nexus-core
+      - com.docker.compose.service=avatar-flynn
+    ports:
+      - "8090:8090"
+      - "8091:8091"  # Delphus Oversight Interface (painel)
+    env_file:
+      - ../.env
+    environment:
+      - QDRANT_HOST=http://infra-qdrant:6333
+      - REDIS_HOST=infra-redis
+      - OLLAMA_HOST=http://host.docker.internal:11434
+      - LITELLM_URL=http://infra-litellm:4000
+      - OBSIDIAN_VAULT_PATH=/vault
+      - FLYNN_PORT=8090
+      - ZELADOR_URL=http://founder-zelador:9002
+      - ARQUITETO_URL=http://founder-arquiteto:8100
+      - DEM_URL=http://founder-deus_ex_machina:8114
+      - WORLD_HTTP_URL=http://visual-world-server:8200
+    volumes:
+      - obsidian_vault:/vault
+      - ../agents/flynn/scripts:/app/scripts
+      - ../agents/flynn/disc.yaml:/app/disc.yaml
+      - ../agents/flynn/static:/app/static
+    restart: unless-stopped
+    networks:
+      nexus-network:
+        aliases:
+          - avatar-flynn
+          - person-flynn
+          - flynn
+          - nexus-flynn
+    depends_on:
+      - founder-zelador
+      - founder-arquiteto
+
+# ═══════════════════════════════════════════════════════════════
+# VOLUMES — Memória compartilhada dos agentes
+# ═══════════════════════════════════════════════════════════════
+volumes:
+  obsidian_vault:
+    name: nexus-obsidian-vault
+
+# ═══════════════════════════════════════════════════════════════
+# NETWORK — Compartilhada com nexus-core-infra e nexus-core-programs
+# ═══════════════════════════════════════════════════════════════
+networks:
+  nexus-network:
+    external: true
+    name: nexus-network

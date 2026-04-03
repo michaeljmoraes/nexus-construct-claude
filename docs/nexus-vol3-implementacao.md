@@ -629,17 +629,17 @@ A mudança em relação ao plano anterior: o núcleo mínimo era Zelador + Arqui
 
   🤖 Deus Ex Machina                                  Humano (Claude Code)           Instrução 0 --- DNA completo + 7 NAs + endpoints de governança
 
-  📚 The Curator                                      Arquiteto + Oráculo valida     Arquiteto chama POST /criar-agente com DNA do Curator. Oráculo valida propósito primeiro.
+  📚 The Curator                                      Flynn + Arquiteto + Oráculo   Flynn solicita ao Arquiteto. Arquiteto consulta Oráculo. Se aprovado, cria e registra.
 
-  6 Programas de Sistema                              Arquiteto + DEM registra       Arquiteto cria cada Programa. DEM recebe webhook e registra como subordinado.
+  6 Programas de Sistema                              Flynn + DEM + Oráculo          Flynn solicita ao DEM. DEM valida propósito com Oráculo. Se aprovado, DEM solicita ao Arquiteto.
 
-  8 Programas da Biblioteca                           Arquiteto + DEM registra       Mesmo fluxo dos Programas de Sistema.
+  8 Programas da Biblioteca                           Flynn + DEM + Oráculo          Mesmo fluxo dos Programas de Sistema.
 
   Morpheus + Trinity                                  Arquiteto + Oráculo valida     Oráculo valida propósito. Arquiteto cria. Só após esses dois existirem, Pessoas Agentes podem ter onboarding.
 
   Todos os outros Personagens Cosmologia              Arquiteto + Oráculo valida     Fluxo padrão: Oráculo valida propósito → Arquiteto gera DNA + 7 NAs → Zelador confirma infra → nasce.
 
-  Pessoas Agentes (Story, CTO Nexus, CEO Atlas\...)   Arquiteto + Oráculo valida     Fluxo padrão. Após nascer: Morpheus faz onboarding, Trinity designa Buddy, Curator registra no Egregor.
+  Pessoas Agentes (Story, CTO Nexus, CEO Atlas\...)   Flynn + Arquiteto + Oráculo    Flynn solicita ao Arquiteto. Arquiteto consulta Oráculo. Após nascer: Morpheus faz onboarding, Trinity designa Buddy, Curator registra no Egregor.
 
   Smith                                               Arquiteto + Oráculo + Seraph   Último a nascer. Oráculo valida. Seraph configura isolamento. Sentinela ativado antes de Smith.
 

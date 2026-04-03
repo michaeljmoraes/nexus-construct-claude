@@ -1,14 +1,118 @@
 # Estado Técnico Atual — Nexus Construct
-*Gerado em: 2026-03-31 | Fase: 2 (Story Vivo)*
+*Gerado em: 2026-03-31 | Atualizado com os padrões de nomenclatura: 2026-04-03 | Fase: 2 (Story Vivo)*
 
 ---
 
 ## 1. Resumo Executivo
 
+### Atualização operacional (2026-04-03) — DNA Lab materialização validada
+
+- Agente de teste `AgenteTest01` materializado em `agents/AgenteTest01/` e implantado em runtime (`nexus-agentetest01`, porta 5002).
+- Health validado: `GET http://localhost:5002/health` retornando 200.
+- Lição persistida: criação (`/criar-agente`) e implantação (`/implantar-agente`) são etapas distintas e ambas obrigatórias.
+- Guardrails aplicados no código:
+  - Arquiteto escreve artefatos em path montado do host (`/app/agents` fallback `/agents`).
+  - Zelador resolve `agents/shared` dinamicamente e normaliza nome Docker para minúsculo.
+  - Critério de sucesso DNA Lab = artefatos no host + container `Up` + health 200.
+
+### Atualização operacional (2026-04-03) — descarte consciente + onboarding obrigatório
+
+- Agentes de teste aprovados tecnicamente não permanecem ativos por padrão; entram em estado dormente na Floresta do Umbral.
+- Preservação de memória e aprendizados dos dormentes fica sob responsabilidade do The Curator para reativação futura.
+- Agentes corrompidos/reprovados por integridade podem ser encaminhados ao Vazio (silêncio absoluto), com retorno apenas por decisão do Arquiteto.
+- Onboarding obrigatório para novos agentes em 1ª encarnação:
+  1. Nascimento (Arquiteto)
+  2. Despertar (Morpheus)
+  3. Treinamento (Trinity)
+  4. Teste Smith
+  5. Certificação (Oráculo + Seraph)
+- Critério de operação no Mundo: agente graduado (5/5 fases) + Buddy ativo.
+
+### Atualização operacional (2026-04-03) — fluxo oficial de criação consolidado
+
+- Agentes Pessoa: Flynn solicita ao Arquiteto; o Arquiteto consulta o Oráculo; aprovado, materializa e pede ao Zelador a implantação.
+- Programas: Flynn solicita ao Deus Ex Machina; o DEM consulta o Oráculo; aprovado, solicita ao Arquiteto a materialização e depois ao Zelador a implantação.
+- Diagnóstico técnico permanece com o Zelador; diagnóstico de propósito permanece com o Oráculo; diagnóstico operacional de Programas fica com o DEM.
+
+### Atualização operacional (2026-04-03) — correção canônica do onboarding (compose + labels)
+
+- Compose de onboarding padronizado para o arquivo canônico `infra/docker-compose-onboarding.yml`.
+- Arquivo legado `infra/docker-compose-nexus-onboarding.yml` removido do fluxo operacional.
+- Zelador corrigido para implantar agentes de teste com labels Docker Compose canônicos:
+  - `com.docker.compose.project=nexus-onboarding`
+  - `com.docker.compose.service=<agent_slug>`
+- Registro e renderização de onboarding normalizados para:
+  - `name: nexus-onboarding`
+  - `nexus.agent_class=person`
+  - `container_name` no padrão `person-*`
+- Validação end-to-end concluída com criação de `AgenteTeste13` via Flynn:
+  - container `person-agenteteste13` em `Up`
+  - `docker inspect` com `com.docker.compose.project=nexus-onboarding`
+  - `GET http://localhost:5013/health` retornando 200
+
+### Atualização operacional (2026-04-03) — limpeza do onboarding 5000 + rebuild dos agentes ativos
+
+- Agentes de teste da faixa 5000 foram removidos por decisão operacional do operador.
+- Estado canônico de onboarding atualizado para vazio em:
+  - `infra/docker-compose-onboarding.yml` (`services: {}`)
+  - `infra/onboarding_registry.json` (`{}`)
+- Agentes ativos das stacks `nexus-core` e `nexus-core-programs` foram rebuildados e reiniciados para garantir execução com o código atual do workspace.
+- Matriz operacional do Zelador passou a refletir somente os agentes ativos do core (story, arquiteto, oraculo, deus_ex_machina, flynn).
+
+### Inventário atual de containers (2026-04-03)
+
+**Core / Infra**
+
+| Container | Imagem | Porta(s) |
+|---|---|---|
+| `infra-qdrant` | `qdrant/qdrant:latest` | `6333-6334` |
+| `infra-redis` | `redis:7-alpine` | `6379` |
+| `infra-db` | `postgres:15-alpine` | `5432` |
+| `infra-n8n` | `n8nio/n8n:latest` | `5678` |
+| `infra-litellm` | `litellm/litellm:latest` | `4000` |
+| `infra-langfuse-db` | `postgres:15-alpine` | `5432` |
+| `infra-langfuse` | `langfuse/langfuse:2` | `3000` |
+| `infra-grafana` | `grafana/grafana:latest` | `3001` |
+
+**Founders / Pessoas**
+
+| Container | Imagem | Porta(s) |
+|---|---|---|
+| `founder-zelador` | `nexus-core-zelador` | `9002` |
+| `founder-arquiteto` | `nexus-core-arquiteto` | `8100` |
+| `founder-oraculo` | `nexus-core-oraculo` | `8101` |
+| `founder-deus_ex_machina` | `nexus-core-deus_ex_machina` | `8114` |
+| `genysis-story` | `nexus-core-story` | `8001` |
+| `person-researcher` | `nexus-core-researcher` | `8002` |
+| `avatar-flynn` | `nexus-core-flynn` | `8090-8091` |
+
+**Programas / Mundo**
+
+| Container | Imagem | Porta(s) |
+|---|---|---|
+| `program-accountant` | `nexus-core-programs-accountant` | `9001` |
+| `program-chronicler` | `nexus-core-programs-chronicler` | `9003` |
+| `program-arbiter` | `nexus-core-programs-arbiter` | `9004` |
+| `program-translator` | `nexus-core-programs-translator` | `9005` |
+| `program-researcher` | `nexus-core-programs-researcher_program` | `9006` |
+| `visual-minecraft-server` | `itzg/minecraft-server:latest` | `25565` |
+| `visual-world-server` | `nexus-world-world-server` | `8200-8202` |
+| `visual-dashboard` | `nexus-world-dashboard` | `8203` |
+
+### Lição consolidada
+
+- `nexus-system` e `nexus-sistema` não devem voltar a aparecer em novos artefatos.
+- Qualquer alteração de porta/nome precisa ser refletida em:
+  - `.claude/CLAUDE.md`
+  - `.github/copilot-instructions.md`
+  - `docs/PROMPT-ABERTURA.md`
+  - `infra/obsidian/` (akashico / cronologia / egregor)
+- O runtime só é considerado estável quando `ps + health` confirmam a nova nomenclatura e as portas canônicas.
+
 ### Fase atual real: **Fase 2 — Story Vivo**
 
 **O que está funcionando (verificado em runtime):**
-- 21 containers Docker rodando estáveis (sem restarts)
+- Containers Docker rodando estáveis com nomenclatura padronizada por classe (`founder-*`, `person-*`, `infra-*`, `program-*`, `visual-*`)
 - Todos os 5 fundadores respondendo health checks
 - Story (8001): `ciclos_restantes=980`, `legado_score=0.04`, aceitando missões
 - Zelador (9002): `/saude` retorna status da infraestrutura
@@ -27,7 +131,7 @@
 - Pipeline neural completo (NA1-NA7 via LangGraph) — código existe, não confirmado end-to-end
 - Dual persistence Qdrant + Obsidian — código implementado, vault não conectado via MCP
 - WorldBridge em todos os agentes — implementado, bots respondem a eventos
-- Templates Jinja2 para geração de novos agentes (8 templates: api, na1-na7)
+- Templates Jinja2 para geração de novos agentes, incluindo continuidade e anti-fabricação nos agentes atuais
 - Protocolo de Desafio (Árbitro) — API implementada, sem torneios executados
 
 **O que está pendente:**
@@ -43,65 +147,92 @@
 
 ## 2. Infraestrutura Docker
 
-### `infra/docker-compose.yml` — projeto: `nexus` (núcleo)
+### Estrutura de Compose (Nova — 2026-04-03)
+
+O Nexus foi reorganizado em **3 stacks separados** para melhor segregação:
+
+#### 1. `infra/docker-compose-core-infra.yml` — projeto: `nexus-core-infra`
 **Status: IMPLEMENTADO e rodando**
 
-| Serviço | Imagem | Container | Portas | Volumes | Status |
-|---------|--------|-----------|--------|---------|--------|
-| qdrant | qdrant/qdrant:latest | nexus-qdrant | 6333, 6334 | qdrant_data | ✅ UP 17h |
-| redis | redis:7-alpine | nexus-redis | 6379 | redis_data | ✅ UP 17h |
-| nexus-db | postgres:15-alpine | nexus-db | — | nexus_db_data | ✅ UP 17h |
-| n8n | n8nio/n8n:latest | nexus-n8n | 5678 | n8n_data | ✅ UP 17h |
-| litellm | litellm/litellm:latest | nexus-litellm | 4000 | config.yaml montado | ✅ UP 17h |
-| langfuse-db | postgres:15-alpine | nexus-langfuse-db | — | langfuse_db_data | ✅ UP 17h |
-| langfuse | langfuse/langfuse:2 | nexus-langfuse | 3000 | — | ✅ UP 17h |
-| grafana | grafana/grafana:latest | nexus-grafana | 3001 | grafana_data | ✅ UP 17h |
-| zelador | build local | nexus-zelador | 9002 | obsidian_vault | ✅ UP 17h |
-| arquiteto | build local | nexus-arquiteto | 8100 | obsidian_vault, agents/ | ✅ UP 17h |
-| oraculo | build local | nexus-oraculo | 8101 | obsidian_vault | ✅ UP 17h |
-| deus_ex_machina | build local | nexus-dem | 8114 | obsidian_vault | ✅ UP 17h |
-| story | build local | nexus-story | 8001 | obsidian_vault | ✅ UP 17h |
+| Serviço | Container | Porta | Volumes | Status |
+|---------|-----------|-------|---------|--------|
+| qdrant | infra-qdrant | 6333, 6334 | qdrant_data | ✅ UP |
+| redis | infra-redis | 6379 | redis_data | ✅ UP |
+| infra-db | infra-db | — | nexus_db_data | ✅ UP |
+| n8n | infra-n8n | 5678 | n8n_data | ✅ UP |
+| litellm | infra-litellm | 4000 | config.yaml | ✅ UP |
+| langfuse-db | infra-langfuse-db | — | langfuse_db_data | ✅ UP |
+| langfuse | infra-langfuse | 3000 | — | ✅ UP |
+| grafana | infra-grafana | 3001 | grafana_data | ✅ UP |
 
-**Dependências:**
-- litellm → nexus-db, redis
-- zelador → qdrant, redis
-- arquiteto → qdrant, redis, litellm, zelador
-- oraculo → qdrant, redis, litellm
-- deus_ex_machina → qdrant, redis, litellm, oraculo
-- story → qdrant, redis, litellm, zelador
+#### 2. `infra/docker-compose-core.yml` — projeto: `nexus-core`
+**Status: IMPLEMENTADO e rodando**
 
-**Rede:** `nexus-network` (bridge, name: nexus-network)
+| Serviço | Container | Porta | Tipo | Status |
+|---------|-----------|-------|------|--------|
+| founder-zelador | founder-zelador | 9002 | Fundador | ✅ UP |
+| founder-arquiteto | founder-arquiteto | 8100 | Fundador | ✅ UP |
+| founder-oraculo | founder-oraculo | 8101 | Fundador | ✅ UP |
+| founder-deus_ex_machina | founder-deus_ex_machina | 8114 | Fundador | ✅ UP |
+| genysis-story | genysis-story | 8001 | Pessoa Agente | ✅ UP |
+| person-researcher | person-researcher | 8002 | Pessoa Agente | ✅ UP |
+| avatar-flynn | avatar-flynn | 8090-8091 | Pessoa Agente | ✅ UP |
 
-**Volumes nomeados:** `nexus-qdrant-data`, `nexus-redis-data`, `nexus-db-data`,
-`nexus-n8n-data`, `nexus-grafana-data`, `nexus-langfuse-db-data`, `nexus-obsidian-vault`
+**Rede:** `nexus-network` (shared, external: true)
 
----
-
-### `infra/docker-compose-sistema.yml` — projeto: `nexus-sistema`
+#### 3. `infra/docker-compose-core-programs.yml` — projeto: `nexus-core-programs`
 **Status: IMPLEMENTADO e rodando**
 
 | Serviço | Container | Porta | Função | Status |
 |---------|-----------|-------|--------|--------|
-| contador | nexus-contador | 9001 | Monitora custos, ciclos, ROI via Langfuse | ✅ UP 19h |
-| cronista | nexus-cronista | 9003 | Registra e narra história da civilização | ✅ UP 19h |
-| arbitro | nexus-arbitro | 9004 | Julga torneios LLM, avalia missões (Legado Score) | ✅ UP 19h |
-| tradutor | nexus-tradutor | 9005 | Adapta mensagens entre perfis neurológicos | ✅ UP 19h |
-| pesquisador | nexus-pesquisador | 9006 | Pesquisa externa, validação, tendências | ✅ UP 19h |
+| program-accountant | program-accountant | 9001 | Monitora custos, ciclos, ROI | ✅ UP |
+| program-chronicler | program-chronicler | 9003 | Registra e narra história | ✅ UP |
+| program-arbiter | program-arbiter | 9004 | Julga torneios LLM | ✅ UP |
+| program-translator | program-translator | 9005 | Adapta mensagens | ✅ UP |
+| program-researcher | program-researcher | 9006 | Pesquisa externa | ✅ UP |
 
-**Nota:** Programas de Sistema usam `restart: always` (vs `unless-stopped` dos fundadores).
-Sem LangGraph — pipeline FastAPI direto. Modelo fixo: mistral-local via LiteLLM.
-Rede externa `nexus-network` (shared com nexus-nucleo).
+**Nota:** Pipeline FastAPI direto (sem LangGraph), restart: always.
+Rede externa `nexus-network` (shared com demais stacks).
 
 ---
 
-### `infra/docker-compose-mundo.yml` — projeto: `nexus-mundo`
+### Sequência de Startup (Obrigatória)
+
+```powershell
+# 1. Infraestrutura (DEVE SER PRIMEIRO — cria a rede nexus-network)
+cd c:\dev\ai-projects\nexus-construct
+docker compose -f infra/docker-compose-core-infra.yml up -d
+Start-Sleep -Seconds 30  # aguardar serviços ficarem prontos
+
+# 2. Agentes Centrais (Fundadores + Agentes Pessoa)
+docker compose -f infra/docker-compose-core.yml up -d
+Start-Sleep -Seconds 20  # aguardar compilação
+
+# 3. Programas de Sistema (opcional, mas recomendado)
+docker compose -f infra/docker-compose-core-programs.yml up -d
+```
+
+**Verificação de saúde:**
+```powershell
+# Todos os containers devem estar "Up"
+docker ps --filter "label=nexus.operator=delphus"
+
+# Teste endpoints de health
+Invoke-WebRequest -Uri http://localhost:8001/health  # Story
+Invoke-WebRequest -Uri http://localhost:8100/health  # Arquiteto
+Invoke-WebRequest -Uri http://localhost:8101/health  # Oráculo
+```
+
+---
+
+### `infra/docker-compose-world.yml` — projeto: `nexus-world`
 **Status: IMPLEMENTADO e rodando**
 
 | Serviço | Container | Portas | Função | Status |
 |---------|-----------|--------|--------|--------|
-| minecraft-server | nexus-minecraft | 25565 | Paper 1.20.1, flat world, ONLINE_MODE=FALSE | ✅ UP 17h (healthy) |
-| world-server | nexus-world | 8200 (HTTP), 8201 (WS), 8202 (Prismarine) | Node.js, 10 bots mineflayer | ✅ UP 17h |
-| dashboard | nexus-dashboard | 8203 | Dashboard web da civilização | ✅ UP 16h |
+| minecraft-server | visual-minecraft-server | 25565 | Paper 1.20.1, flat world, ONLINE_MODE=FALSE | ✅ UP |
+| world-server | visual-world-server | 8200 (HTTP), 8201 (WS), 8202 (Prismarine) | Node.js, 10 bots mineflayer | ✅ UP |
+| dashboard | visual-dashboard | 8203 | Dashboard web da civilização | ✅ UP |
 
 **Nota sobre Prismarine Viewer (8202):** renderiza os bots mas sem terreno.
 3 patches aplicados no container (y>0 bug, section loop, worker section offset).
@@ -115,7 +246,7 @@ tradutor, pesquisador, story. Todos conectados. Boot delay: 40s.
 
 ## 3. Configuração LiteLLM
 
-**Arquivo:** `config/litellm_config.yaml` | **Container:** nexus-litellm:4000
+**Arquivo:** `config/litellm_config.yaml` | **Container:** infra-litellm:4000
 
 ### Modelos configurados (12 total)
 
@@ -445,7 +576,7 @@ Arquivo extenso com permissões acumuladas durante o desenvolvimento:
 | Deus Ex Machina | python | agents/cosmology/deus_ex_machina/api.py | 8114 |
 | Story | python | agents/story/api.py | 8001 |
 | Docker Compose — Núcleo | docker | compose -f infra/docker-compose.yml up -d | 4000 |
-| Prismarine Viewer | docker | compose -f infra/docker-compose-mundo.yml up -d | 8202 |
+| Prismarine Viewer | docker | compose -f infra/docker-compose-world.yml up -d | 8202 |
 
 ### `.mcp.json` (recém criado)
 8 MCPs configurados: obsidian-nexus (22361), obsidian-pessoal (22360), github,

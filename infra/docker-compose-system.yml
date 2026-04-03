@@ -1,4 +1,4 @@
-name: nexus-sistema
+name: nexus-core-system
 
 # ═══════════════════════════════════════════════════════════════
 # PROGRAMAS DE SISTEMA — 6 entidades
@@ -23,11 +23,17 @@ services:
   # CONTADOR — Monitor financeiro (porta 9001)
   # Monitora custos, ciclos e ROI de todos os agentes
   # ─────────────────────────────────────────────────────────────
-  contador:
+  accountant:
     build:
       context: ..
       dockerfile: agents/system/contador/Dockerfile
-    container_name: nexus-contador
+    container_name: program-accountant
+    labels:
+      - nexus.kind=agent
+      - nexus.domain=system
+      - nexus.agent_class=program
+      - nexus.agent_name=accountant
+      - nexus.operator=delphus
     ports:
       - "9001:9001"
     env_file:
@@ -40,17 +46,26 @@ services:
       - CONTADOR_PORT=9001
     restart: always
     networks:
-      - nexus-network
+      nexus-network:
+        aliases:
+          - accountant
+          - nexus-accountant
 
   # ─────────────────────────────────────────────────────────────
   # CRONISTA — Keeper do tempo (porta 9003)
   # Registra e narra a história da civilização
   # ─────────────────────────────────────────────────────────────
-  cronista:
+  chronicler:
     build:
       context: ..
       dockerfile: agents/system/cronista/Dockerfile
-    container_name: nexus-cronista
+    container_name: program-chronicler
+    labels:
+      - nexus.kind=agent
+      - nexus.domain=system
+      - nexus.agent_class=program
+      - nexus.agent_name=chronicler
+      - nexus.operator=delphus
     ports:
       - "9003:9003"
     env_file:
@@ -61,17 +76,26 @@ services:
       - CRONISTA_PORT=9003
     restart: always
     networks:
-      - nexus-network
+      nexus-network:
+        aliases:
+          - chronicler
+          - nexus-chronicler
 
   # ─────────────────────────────────────────────────────────────
   # ÁRBITRO — Juiz imparcial (porta 9004)
   # Julga torneios de LLMs e avalia missões
   # ─────────────────────────────────────────────────────────────
-  arbitro:
+  arbiter:
     build:
       context: ..
       dockerfile: agents/system/arbitro/Dockerfile
-    container_name: nexus-arbitro
+    container_name: program-arbiter
+    labels:
+      - nexus.kind=agent
+      - nexus.domain=system
+      - nexus.agent_class=program
+      - nexus.agent_name=arbiter
+      - nexus.operator=delphus
     ports:
       - "9004:9004"
     env_file:
@@ -82,18 +106,27 @@ services:
       - ARBITRO_PORT=9004
     restart: always
     networks:
-      - nexus-network
+      nexus-network:
+        aliases:
+          - arbiter
+          - nexus-arbiter
 
   # ─────────────────────────────────────────────────────────────
   # TRADUTOR — Ponte entre consciências (porta 9005)
   # Adapta mensagens entre agentes com perfis neurológicos diferentes
   # Único Programa de Sistema com NA4 emocional ativo
   # ─────────────────────────────────────────────────────────────
-  tradutor:
+  translator:
     build:
       context: ..
       dockerfile: agents/system/tradutor/Dockerfile
-    container_name: nexus-tradutor
+    container_name: program-translator
+    labels:
+      - nexus.kind=agent
+      - nexus.domain=system
+      - nexus.agent_class=program
+      - nexus.agent_name=translator
+      - nexus.operator=delphus
     ports:
       - "9005:9005"
     env_file:
@@ -104,17 +137,26 @@ services:
       - TRADUTOR_PORT=9005
     restart: always
     networks:
-      - nexus-network
+      nexus-network:
+        aliases:
+          - translator
+          - nexus-translator
 
   # ─────────────────────────────────────────────────────────────
   # PESQUISADOR — Olhos externos (porta 9006)
   # Pesquisa, valida fatos e mapeia tendências
   # ─────────────────────────────────────────────────────────────
-  pesquisador:
+  researcher_program:
     build:
       context: ..
       dockerfile: agents/system/pesquisador/Dockerfile
-    container_name: nexus-pesquisador
+    container_name: program-researcher
+    labels:
+      - nexus.kind=agent
+      - nexus.domain=system
+      - nexus.agent_class=program
+      - nexus.agent_name=researcher
+      - nexus.operator=delphus
     ports:
       - "9006:9006"
     env_file:
@@ -126,7 +168,10 @@ services:
       - PESQUISADOR_PORT=9006
     restart: always
     networks:
-      - nexus-network
+      nexus-network:
+        aliases:
+          - researcher-program
+          - nexus-researcher
 
 # ═══════════════════════════════════════════════════════════════
 # REDE — compartilhada com nexus-nucleo

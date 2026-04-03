@@ -8,6 +8,9 @@ from typing import Any
 import httpx
 
 
+DELEGATION_TIMEOUT_SECONDS = float(os.getenv("FLYNN_DELEGATION_TIMEOUT_SECONDS", "300"))
+
+
 @dataclass(frozen=True)
 class Destination:
     nome: str
@@ -38,7 +41,7 @@ async def delegar_missao(destino: str, descricao: str, contexto: str = "") -> di
     if contexto.strip():
         texto = f"{texto}\n\nContexto operacional:\n{contexto.strip()}"
 
-    async with httpx.AsyncClient(timeout=60.0) as client:
+    async with httpx.AsyncClient(timeout=DELEGATION_TIMEOUT_SECONDS) as client:
         response = await client.post(f"{url_base}/missao", json={"descricao": texto})
         try:
             body = response.json()
@@ -51,6 +54,56 @@ async def delegar_missao(destino: str, descricao: str, contexto: str = "") -> di
         "status_code": response.status_code,
         "ok": response.is_success,
         "resposta": body,
+    }
+
+
+async def criar_agente(
+    *,
+    nome: str,
+    proposito: str,
+    porta: int,
+    tipo: str = "pessoa",
+    contexto: str = "",
+    qi_nivel: str = "baixo",
+    qe_nivel: str = "medio",
+    criatividade: str = "media",
+    missoes_especializadas: list[str] | None = None,
+    neuro_weights: dict[str, Any] | None = None,
+    personalidade: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Solicita ao Arquiteto a criação material de um novo agente."""
+
+    url_base = _resolver_url("arquiteto")
+    payload: dict[str, Any] = {
+        "nome": nome,
+        "tipo": tipo,
+        "proposito": proposito,
+        "contexto": contexto,
+        "porta": porta,
+        "qi_nivel": qi_nivel,
+        "qe_nivel": qe_nivel,
+        "criatividade": criatividade,
+        "missoes_especializadas": missoes_especializadas or [],
+    }
+    if neuro_weights is not None:
+        payload["neuro_weights"] = neuro_weights
+    if personalidade is not None:
+        payload["personalidade"] = personalidade
+
+    async with httpx.AsyncClient(timeout=DELEGATION_TIMEOUT_SECONDS) as client:
+        response = await client.post(f"{url_base}/criar-agente", json=payload)
+        try:
+            body = response.json()
+        except Exception:
+            body = {"texto": response.text}
+
+    return {
+        "destino": "arquiteto",
+        "url": url_base,
+        "status_code": response.status_code,
+        "ok": response.is_success,
+        "resposta": body,
+        "payload": payload,
     }
 
 

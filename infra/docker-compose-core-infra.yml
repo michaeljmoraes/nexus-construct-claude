@@ -1,0 +1,268 @@
+name: nexus-core-infra
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# CAMADA DE INFRAESTRUTURA — Nexus Core Infra
+# Serviços compartilhados: vetores, cache, banco de dados, gateway, observabilidade
+# Operador: Delphus
+# ═══════════════════════════════════════════════════════════════════════════════
+
+services:
+  # ═══════════════════════════════════════════════════════════════
+  # QDRANT - Vector Database (Memória dos Agentes + Egregor)
+  # ═══════════════════════════════════════════════════════════════
+  infra-qdrant:
+    image: qdrant/qdrant:latest
+    container_name: infra-qdrant
+    labels:
+      - nexus.kind=infra
+      - nexus.domain=core
+      - nexus.layer=infra
+      - nexus.operator=delphus
+      - com.docker.compose.project=nexus-core-infra
+      - com.docker.compose.service=infra-qdrant
+    ports:
+      - "6333:6333"
+      - "6334:6334"
+    volumes:
+      - qdrant_data:/qdrant/storage
+    environment:
+      - QDRANT__SERVICE__GRPC_PORT=6334
+    restart: unless-stopped
+    networks:
+      nexus-network:
+        aliases:
+          - infra-qdrant
+          - qdrant
+          - nexus-qdrant
+
+  # ═══════════════════════════════════════════════════════════════
+  # REDIS - Cache, Contexto Curto, Pub/Sub
+  # ═══════════════════════════════════════════════════════════════
+  infra-redis:
+    image: redis:7-alpine
+    container_name: infra-redis
+    labels:
+      - nexus.kind=infra
+      - nexus.domain=core
+      - nexus.layer=infra
+      - nexus.operator=delphus
+      - com.docker.compose.project=nexus-core-infra
+      - com.docker.compose.service=infra-redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    command: redis-server --appendonly yes
+    restart: unless-stopped
+    networks:
+      nexus-network:
+        aliases:
+          - infra-redis
+          - redis
+          - nexus-redis
+
+  # ═══════════════════════════════════════════════════════════════
+  # POSTGRES - Banco de dados para LiteLLM + Langfuse
+  # ═══════════════════════════════════════════════════════════════
+  infra-db:
+    image: postgres:15-alpine
+    container_name: infra-db
+    labels:
+      - nexus.kind=infra
+      - nexus.domain=core
+      - nexus.layer=infra
+      - nexus.operator=delphus
+      - com.docker.compose.project=nexus-core-infra
+      - com.docker.compose.service=infra-db
+    environment:
+      POSTGRES_DB: nexus
+      POSTGRES_USER: nexus
+      POSTGRES_PASSWORD: nexus_password_change_me
+    volumes:
+      - nexus_db_data:/var/lib/postgresql/data
+    restart: unless-stopped
+    networks:
+      nexus-network:
+        aliases:
+          - nexus-db
+
+  # ═══════════════════════════════════════════════════════════════
+  # N8N - Orquestração e Automação
+  # ═══════════════════════════════════════════════════════════════
+  infra-n8n:
+    image: n8nio/n8n:latest
+    container_name: infra-n8n
+    labels:
+      - nexus.kind=infra
+      - nexus.domain=core
+      - nexus.layer=infra
+      - nexus.operator=delphus
+      - com.docker.compose.project=nexus-core-infra
+      - com.docker.compose.service=infra-n8n
+    ports:
+      - "5678:5678"
+    environment:
+      - N8N_BASIC_AUTH_ACTIVE=true
+      - N8N_BASIC_AUTH_USER=admin
+      - N8N_BASIC_AUTH_PASSWORD=nexus_n8n_password
+      - N8N_HOST=localhost
+      - N8N_PORT=5678
+      - N8N_PROTOCOL=http
+      - WEBHOOK_URL=http://localhost:5678/
+      - GENERIC_TIMEZONE=America/Sao_Paulo
+    volumes:
+      - n8n_data:/home/node/.n8n
+    restart: unless-stopped
+    networks:
+      nexus-network:
+        aliases:
+          - infra-n8n
+          - n8n
+          - nexus-n8n
+
+  # ═══════════════════════════════════════════════════════════════
+  # LITELLM - Gateway Unificado para LLMs
+  # ═══════════════════════════════════════════════════════════════
+  infra-litellm:
+    image: litellm/litellm:latest
+    container_name: infra-litellm
+    labels:
+      - nexus.kind=infra
+      - nexus.domain=core
+      - nexus.layer=infra
+      - nexus.operator=delphus
+      - com.docker.compose.project=nexus-core-infra
+      - com.docker.compose.service=infra-litellm
+    ports:
+      - "4000:4000"
+    volumes:
+      - ../config/litellm_config.yaml:/app/config.yaml
+    env_file:
+      - ../.env
+    environment:
+      - DATABASE_URL=postgresql://nexus:nexus_password_change_me@infra-db:5432/nexus
+      - LITELLM_MASTER_KEY=nexus_PrFowUHGxClg9IqespXKEJB7zihvtcAn
+    command: --config /app/config.yaml --port 4000
+    restart: unless-stopped
+    networks:
+      nexus-network:
+        aliases:
+          - infra-litellm
+          - litellm
+          - nexus-litellm
+    depends_on:
+      - infra-db
+      - infra-redis
+
+  # ═══════════════════════════════════════════════════════════════
+  # LANGFUSE - Observabilidade LLM (self-hosted)
+  # UI: http://localhost:3000
+  # ═══════════════════════════════════════════════════════════════
+  infra-langfuse-db:
+    image: postgres:15-alpine
+    container_name: infra-langfuse-db
+    labels:
+      - nexus.kind=infra
+      - nexus.domain=core
+      - nexus.layer=infra
+      - nexus.operator=delphus
+      - com.docker.compose.project=nexus-core-infra
+      - com.docker.compose.service=infra-langfuse-db
+    environment:
+      POSTGRES_DB: langfuse
+      POSTGRES_USER: langfuse
+      POSTGRES_PASSWORD: langfuse_password_change_me
+    volumes:
+      - langfuse_db_data:/var/lib/postgresql/data
+    restart: unless-stopped
+    networks:
+      nexus-network:
+        aliases:
+          - infra-langfuse-db
+          - langfuse-db
+          - nexus-langfuse-db
+
+  infra-langfuse:
+    image: langfuse/langfuse:2
+    container_name: infra-langfuse
+    labels:
+      - nexus.kind=infra
+      - nexus.domain=core
+      - nexus.layer=infra
+      - nexus.operator=delphus
+      - com.docker.compose.project=nexus-core-infra
+      - com.docker.compose.service=infra-langfuse
+    ports:
+      - "3000:3000"
+    environment:
+      - DATABASE_URL=postgresql://langfuse:langfuse_password_change_me@infra-langfuse-db:5432/langfuse
+      - NEXTAUTH_SECRET=nexus_langfuse_secret_change_me
+      - SALT=nexus_langfuse_salt_change_me
+      - NEXTAUTH_URL=http://localhost:3000
+      - TELEMETRY_ENABLED=false
+      - LANGFUSE_ENABLE_EXPERIMENTAL_FEATURES=true
+    restart: unless-stopped
+    networks:
+      nexus-network:
+        aliases:
+          - infra-langfuse
+          - langfuse
+          - nexus-langfuse
+    depends_on:
+      - infra-langfuse-db
+
+  # ═══════════════════════════════════════════════════════════════
+  # GRAFANA - Dashboards e Métricas
+  # ═══════════════════════════════════════════════════════════════
+  infra-grafana:
+    image: grafana/grafana:latest
+    container_name: infra-grafana
+    labels:
+      - nexus.kind=infra
+      - nexus.domain=core
+      - nexus.layer=infra
+      - nexus.operator=delphus
+      - com.docker.compose.project=nexus-core-infra
+      - com.docker.compose.service=infra-grafana
+    ports:
+      - "3001:3000"
+    environment:
+      - GF_SECURITY_ADMIN_USER=admin
+      - GF_SECURITY_ADMIN_PASSWORD=nexus_grafana_password
+      - GF_INSTALL_PLUGINS=redis-datasource
+    volumes:
+      - grafana_data:/var/lib/grafana
+    restart: unless-stopped
+    networks:
+      nexus-network:
+        aliases:
+          - infra-grafana
+          - grafana
+          - nexus-grafana
+    depends_on:
+      - infra-redis
+
+# ═══════════════════════════════════════════════════════════════
+# VOLUMES
+# ═══════════════════════════════════════════════════════════════
+volumes:
+  qdrant_data:
+    name: nexus-qdrant-data
+  redis_data:
+    name: nexus-redis-data
+  nexus_db_data:
+    name: nexus-db-data
+  n8n_data:
+    name: nexus-n8n-data
+  grafana_data:
+    name: nexus-grafana-data
+  langfuse_db_data:
+    name: nexus-langfuse-db-data
+
+# ═══════════════════════════════════════════════════════════════
+# NETWORK
+# ═══════════════════════════════════════════════════════════════
+networks:
+  nexus-network:
+    name: nexus-network
+    driver: bridge

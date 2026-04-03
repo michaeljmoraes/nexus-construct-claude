@@ -5,8 +5,10 @@ Monitora: Docker, Qdrant, Redis, Ollama, LiteLLM, n8n.
 """
 import logging
 import os
+import re
 import asyncio
 import time
+import json
 from contextlib import asynccontextmanager
 from datetime import datetime
 from pathlib import Path
@@ -78,6 +80,7 @@ async def verificar_http(nome: str, url: str, timeout: float = 3.0) -> dict[str,
 async def verificar_redis() -> dict[str, Any]:
     """Verifica conexão Redis com PING. Garante fechamento da conexão em qualquer caso."""
     r = None
+    import re
     try:
         r = aioredis.Redis(host=REDIS_HOST, port=REDIS_PORT, socket_timeout=3)
         pong = await r.ping()
@@ -252,7 +255,12 @@ def _build_e_run(req: ImplantarAgenteRequest) -> None:
     Builda imagem e sobe container usando Docker Python SDK.
     O contexto do build é enviado como tarfile (sem depender de path do host).
     """
-    agents_dir = Path(__file__).parent.parent.parent / "agents"
+    candidates = [
+        Path("/agents"),
+        Path("/app/agents"),
+        Path(__file__).parent.parent.parent / "agents",
+    ]
+    agents_dir = next((path for path in candidates if path.exists()), candidates[-1])
 
     # Determinar diretório do agente
     if req.tipo == "cosmologia":
@@ -262,7 +270,12 @@ def _build_e_run(req: ImplantarAgenteRequest) -> None:
     else:
         agent_dir = agents_dir / req.nome
 
-    shared_dir = Path(__file__).parent.parent.parent / "shared"
+    shared_candidates = [
+        Path("/app/shared"),
+        Path("/shared"),
+        Path(__file__).parent.parent.parent / "shared",
+    ]
+    shared_dir = next((path for path in shared_candidates if path.exists()), shared_candidates[-1])
 
     if not agent_dir.exists():
         logger.error(f"[Zelador] Diretório do agente não encontrado: {agent_dir}")
@@ -273,8 +286,15 @@ def _build_e_run(req: ImplantarAgenteRequest) -> None:
         logger.error(f"[Zelador] Dockerfile não encontrado: {dockerfile_path}")
         return
 
-    image_name = f"nexus-{req.nome}"
-    container_name = f"nexus-{req.nome}"
+    normalized_name = re.sub(r"[^a-z0-9_.-]+", "-", req.nome.lower()).strip("-") or "agente"
+    image_name = f"nexus-{normalized_name}"
+    if req.tipo == "cosmologia":
+        prefix = "founder"
+    elif req.tipo == "programa":
+        prefix = "program"
+    else:
+        prefix = "person"
+    container_name = f"{prefix}-{normalized_name}"
     network_name = "nexus-network"
 
     try:
@@ -342,6 +362,11 @@ def _build_e_run(req: ImplantarAgenteRequest) -> None:
             ports={f"{req.porta}/tcp": req.porta},
             network=network_name,
             environment=env,
+            labels={
+                "com.docker.compose.project": "nexus-onboarding",
+                "com.docker.compose.service": normalized_name,
+                "nexus.onboarding": "true",
+            },
             restart_policy={"Name": "unless-stopped"},
         )
 
@@ -351,8 +376,133 @@ def _build_e_run(req: ImplantarAgenteRequest) -> None:
         AGENTES[req.nome] = f"http://{container_name}:{req.porta}/health"
         logger.info(f"[Zelador] Agente '{req.nome}' registrado no monitoramento.")
 
+        _atualizar_compose_onboarding(
+            req=req,
+            normalized_name=normalized_name,
+            image_name=image_name,
+            container_name=container_name,
+            env=env,
+            network_name=network_name,
+        )
+
     except Exception as e:
         logger.error(f"[Zelador] ❌ Erro ao implantar '{req.nome}': {e}", exc_info=True)
+
+
+def _atualizar_compose_onboarding(
+    req: ImplantarAgenteRequest,
+    normalized_name: str,
+    image_name: str,
+    container_name: str,
+    env: dict[str, str],
+    network_name: str,
+) -> None:
+    """Cria/atualiza o compose de onboarding com serviços dos agentes de teste."""
+    infra_dir = _resolver_infra_dir()
+    infra_dir.mkdir(parents=True, exist_ok=True)
+
+    registry_path = infra_dir / "onboarding_registry.json"
+    compose_path = infra_dir / "docker-compose-onboarding.yml"
+
+    registry: dict[str, Any] = {}
+    if registry_path.exists():
+        try:
+            registry = json.loads(registry_path.read_text(encoding="utf-8"))
+        except Exception:
+            registry = {}
+
+    if req.tipo == "cosmologia":
+        agent_class = "founder"
+    elif req.tipo == "programa":
+        agent_class = "program"
+    else:
+        agent_class = "person"
+
+    registry[normalized_name] = {
+        "service_name": normalized_name,
+        "image": image_name,
+        "container_name": container_name,
+        "porta": req.porta,
+        "tipo": agent_class,
+        "environment": env,
+        "network": network_name,
+    }
+
+    registry_path.write_text(json.dumps(registry, indent=2, ensure_ascii=False), encoding="utf-8")
+    compose_path.write_text(_render_compose_onboarding(registry, network_name), encoding="utf-8")
+    logger.info(f"[Zelador] Compose Onboarding atualizado: {compose_path}")
+
+
+def _resolver_infra_dir() -> Path:
+    """Resolve diretório infra no container/host para persistir compose de onboarding."""
+    candidates = [
+        Path("/app/infra"),
+        project_root / "infra",
+        Path(__file__).parent.parent.parent.parent / "infra",
+    ]
+    for candidate in candidates:
+        if candidate.exists():
+            return candidate
+    return candidates[0]
+
+
+def _render_compose_onboarding(registry: dict[str, Any], network_name: str) -> str:
+    """Renderiza arquivo docker-compose do onboarding a partir do registry."""
+    lines: list[str] = [
+        "name: nexus-onboarding",
+        "",
+        "services:",
+    ]
+
+    for service_name in sorted(registry.keys()):
+        item = registry[service_name]
+        raw_tipo = str(item.get("tipo", "person")).lower().strip()
+        if raw_tipo in {"pessoa", "person"}:
+            agent_class = "person"
+        elif raw_tipo in {"cosmologia", "founder"}:
+            agent_class = "founder"
+        elif raw_tipo in {"programa", "program"}:
+            agent_class = "program"
+        else:
+            agent_class = "person"
+        lines.extend([
+            f"  {service_name}:",
+            f"    image: {item['image']}",
+            f"    container_name: {item['container_name']}",
+            "    labels:",
+            "      - nexus.kind=agent",
+            "      - nexus.domain=onboarding",
+            f"      - nexus.agent_class={agent_class}",
+            f"      - nexus.agent_name={service_name}",
+            "      - nexus.operator=delphus",
+            "    ports:",
+            f"      - \"{item['porta']}:{item['porta']}\"",
+            "    environment:",
+        ])
+
+        environment = item.get("environment", {})
+        for key in sorted(environment.keys()):
+            value = str(environment[key])
+            lines.append(f"      - {key}={value}")
+
+        lines.extend([
+            "    restart: unless-stopped",
+            "    networks:",
+            f"      {network_name}:",
+            "        aliases:",
+            f"          - {item['container_name']}",
+            "",
+        ])
+
+    lines.extend([
+        "networks:",
+        f"  {network_name}:",
+        "    external: true",
+        f"    name: {network_name}",
+        "",
+    ])
+
+    return "\n".join(lines)
 
 
 if __name__ == "__main__":

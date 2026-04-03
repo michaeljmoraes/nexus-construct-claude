@@ -74,32 +74,36 @@ agents/{tipo}/{nome}/
 
 ## 3. Padrão de Containers
 
-**Convenção:** `nexus-{serviço}`
-**Exceção:** `nexus-dem` (deus_ex_machina — truncado para DNS)
+**Convenção atual:** `type-name` por stack
+
+- core: `infra-*`, `founder-*`, `person-*`
+- system: `program-*`
+- world: `visual-*`
 
 ### Faixas de porta
 | Faixa | Categoria | Serviços |
 |---|---|---|
-| 3000 | Langfuse UI | nexus-langfuse |
-| 3001 | Grafana | nexus-grafana |
-| 4000 | LiteLLM Gateway | nexus-litellm |
-| 5432 | PostgreSQL | nexus-db, nexus-langfuse-db |
-| 5678 | N8N | nexus-n8n |
-| 6333/6334 | Qdrant HTTP/gRPC | nexus-qdrant |
-| 6379 | Redis | nexus-redis |
-| 8001–8099 | Pessoas Agentes | nexus-story (8001) |
-| 8100–8114 | Cosmologia | nexus-arquiteto (8100), nexus-oraculo (8101), nexus-dem (8114) |
-| 8200–8203 | Mundo Visual | nexus-world, nexus-dashboard |
-| 9001–9006 | Sistema | nexus-contador, nexus-zelador, nexus-cronista, nexus-arbitro, nexus-tradutor, nexus-pesquisador |
-| 25565 | Minecraft | nexus-minecraft |
+| 3000 | Langfuse UI | infra-langfuse |
+| 3001 | Grafana | infra-grafana |
+| 4000 | LiteLLM Gateway | infra-litellm |
+| 5432 | PostgreSQL | infra-db, infra-langfuse-db |
+| 5678 | N8N | infra-n8n |
+| 6333/6334 | Qdrant HTTP/gRPC | infra-qdrant |
+| 6379 | Redis | infra-redis |
+| 8001–8099 | Pessoas Agentes | genysis-story (8001), person-researcher (8002), avatar-flynn (8090) |
+| 8100–8114 | Cosmologia | founder-arquiteto (8100), founder-oraculo (8101), founder-deus_ex_machina (8114) |
+| 8200–8203 | Mundo Visual | visual-world-server, visual-dashboard |
+| 9001–9006 | Sistema | program-accountant, program-chronicler, program-arbiter, program-translator, program-researcher |
+| 25565 | Minecraft | visual-minecraft-server |
 | 11434 | Ollama (host nativo) | — não containerizado |
 
 ### 3 Projetos Docker Compose
-| Arquivo | Projeto | Rede |
-|---|---|---|
-| `infra/docker-compose.yml` | `nexus` | `nexus-network` (criada aqui) |
-| `infra/docker-compose-sistema.yml` | `nexus-sistema` | `nexus-network` (external) |
-| `infra/docker-compose-mundo.yml` | `nexus-mundo` | `nexus-network` (external) |
+| Arquivo | Projeto | Rede | Ordem Startup |
+|---|---|---|---|
+| `infra/docker-compose-core-infra.yml` | `nexus-core-infra` | `nexus-network` (criada aqui) | 1º |
+| `infra/docker-compose-core.yml` | `nexus-core` | `nexus-network` (external) | 2º |
+| `infra/docker-compose-core-programs.yml` | `nexus-core-programs` | `nexus-network` (external) | 3º |
+| `infra/docker-compose-world.yml` | `nexus-world` | `nexus-network` (external) | 4º |
 
 ### Restart policy
 - Fundadores: `restart: unless-stopped`
@@ -160,9 +164,10 @@ nexus-obsidian-vault
 ### Infrastructure
 | Componente | Path |
 |---|---|
-| Docker Compose núcleo | `infra\docker-compose.yml` |
-| Docker Compose sistema | `infra\docker-compose-sistema.yml` |
-| Docker Compose mundo | `infra\docker-compose-mundo.yml` |
+| Docker Compose infra | `infra\docker-compose-core-infra.yml` |
+| Docker Compose núcleo | `infra\docker-compose-core.yml` |
+| Docker Compose programas | `infra\docker-compose-core-programs.yml` |
+| Docker Compose mundo | `infra\docker-compose-world.yml` |
 | Obsidian vault template | `infra\obsidian\` |
 
 ### World
@@ -195,6 +200,7 @@ nexus-obsidian-vault
 - **neuro_weights:** NA1=0.40, NA2=0.30, NA7=1.00 (sempre ativo)
 - **akashico:** `akashico_arquiteto`
 - **Endpoint especial:** `POST /criar-agente` → gera DNA+7NAs+api+cpf+Dockerfile
+- **Fluxo oficial de solicitação:** recebe pedidos do Flynn para Agentes Pessoa; materializa após validação do Oráculo
 - **Volume especial:** `../agents:/agents` — escreve código de novos agentes
 - **Nomes reservados (NA7):** zelador, arquiteto, oraculo, deus_ex_machina, neo, smith, sati
 
@@ -209,6 +215,7 @@ nexus-obsidian-vault
 - **neuro_weights:** NA1=0.50, NA2=0.20
 - **Governa 14 programas:** 6 sistema + 8 biblioteca (futuras)
 - **Biblioteca futura:** bibliotecario, rastreador, metodologista, analista_negocios, sentinela, behaviorista, cultivador, sabio
+- **Fluxo oficial de solicitação:** recebe pedidos do Flynn para Programas; consulta o Oráculo; solicita ao Arquiteto a materialização; acompanha o diagnóstico funcional
 
 ### Story (8001) — Criadora de Conteúdo
 - **DNA:** Steve Jobs + Gary Vee + Dan Harmon

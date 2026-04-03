@@ -83,9 +83,9 @@ estão marcados.
       Verificar: `docker network ls | grep nexus`
 - [x] `docker-compose.yml` (nexus-nucleo) subindo sem erros
       Containers: qdrant, redis, nexus-db, n8n, litellm, langfuse-db, langfuse, grafana
-- [x] `docker-compose-sistema.yml` (nexus-sistema) subindo
+- [x] `docker-compose-system.yml` (nexus-core-system) subindo
       Containers: contador, cronista, arbitro, tradutor, pesquisador
-- [x] `docker-compose-mundo.yml` (nexus-mundo) subindo
+- [x] `docker-compose-world.yml` (nexus-world) subindo
       Containers: minecraft-server, world-server, dashboard
 - [ ] LiteLLM respondendo modelos: `curl http://localhost:4000/models`
       (estava degradado — litellm e n8n com falha de conexão no zelador/saude)

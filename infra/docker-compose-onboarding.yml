@@ -1,0 +1,8 @@
+name: nexus-onboarding
+
+services: {}
+
+networks:
+  nexus-network:
+    external: true
+    name: nexus-network

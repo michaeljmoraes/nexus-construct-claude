@@ -7,6 +7,7 @@ import asyncio
 import json
 import logging
 import os
+import shlex
 import sys
 import time
 from contextlib import asynccontextmanager
@@ -32,6 +33,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 from cpf import CPF
 from action_router import planear
 from delegation import (
+    criar_agente as delegar_criar_agente,
     delegar_para_arquiteto,
     delegar_para_dem,
     delegar_para_oraculo,
@@ -365,6 +367,177 @@ class HostExecRequest(BaseModel):
     timeout_seconds: Optional[int] = 30
 
 
+def _deve_criar_agente(missao: str, resposta: str) -> bool:
+    texto = f"{missao}\n{resposta}".lower()
+    return any(
+        gatilho in texto
+        for gatilho in [
+            "dna lab",
+            "novo agente",
+            "criar agente",
+            "crie um agente",
+            "agente de teste",
+            "agente teste",
+        ]
+    )
+
+
+def _deve_criar_programa(missao: str, resposta: str) -> bool:
+    texto = f"{missao}\n{resposta}".lower()
+    return any(
+        gatilho in texto
+        for gatilho in [
+            "novo programa",
+            "programa novo",
+            "criar programa",
+            "governança do programa",
+            "serviço novo",
+            "servico novo",
+        ]
+    )
+
+
+async def _executar_checklist_cli(
+    modo: str,
+    tipo: Optional[str] = None,
+    timeout: float = 5.0,
+    validate_purpose: bool = False,
+    nome: str = "AgentePreflight",
+    proposito: str = "Validar prontidão de criação de agente no Nexus",
+    contexto: str = "preflight",
+) -> dict:
+    """Executa o checklist operacional local e retorna resultado normalizado."""
+    script_candidates = [
+        project_root / "tools" / "nx_agent_creation_checklist.py",
+        Path(__file__).parent / "tools" / "nx_agent_creation_checklist.py",
+        Path("/app/tools/nx_agent_creation_checklist.py"),
+        Path("/tools/nx_agent_creation_checklist.py"),
+    ]
+    script_path = next((candidate for candidate in script_candidates if candidate.exists()), None)
+    if script_path is None:
+        return {
+            "ok": False,
+            "status": "checklist_ausente",
+            "erro": "Script não encontrado em paths candidatos",
+            "candidatos": [str(candidate) for candidate in script_candidates],
+        }
+
+    cmd = [
+        sys.executable,
+        str(script_path),
+        "--modo",
+        modo,
+        "--timeout",
+        str(timeout),
+        "--format",
+        "json",
+    ]
+    if modo == "criacao" and tipo:
+        cmd.extend(["--tipo", tipo])
+    if validate_purpose:
+        cmd.append("--validate-purpose")
+        cmd.extend(["--nome", nome, "--proposito", proposito, "--contexto", contexto])
+
+    try:
+        env = os.environ.copy()
+        env.setdefault("FLYNN_URL", "http://localhost:8090")
+        env.setdefault("ARQUITETO_URL", "http://nexus-arquiteto:8100")
+        env.setdefault("ORACULO_URL", "http://nexus-oraculo:8101")
+        env.setdefault("ZELADOR_URL", "http://nexus-zelador:9002")
+        env.setdefault("DEM_URL", "http://nexus-dem:8114")
+
+        proc = await asyncio.create_subprocess_exec(
+            *cmd,
+            cwd=str(project_root),
+            env=env,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+        )
+        stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=max(20.0, timeout * 8))
+        out_text = (stdout or b"").decode("utf-8", errors="replace").strip()
+        err_text = (stderr or b"").decode("utf-8", errors="replace").strip()
+
+        payload = None
+        if out_text:
+            try:
+                payload = json.loads(out_text)
+            except Exception:
+                payload = None
+
+        return {
+            "ok": proc.returncode == 0,
+            "exit_code": proc.returncode,
+            "payload": payload,
+            "stdout": out_text,
+            "stderr": err_text,
+            "command": " ".join(shlex.quote(p) for p in cmd),
+        }
+    except asyncio.TimeoutError:
+        return {
+            "ok": False,
+            "status": "checklist_timeout",
+            "erro": "Timeout executando checklist",
+            "command": " ".join(shlex.quote(p) for p in cmd),
+        }
+    except Exception as exc:
+        return {
+            "ok": False,
+            "status": "checklist_erro_execucao",
+            "erro": str(exc),
+            "command": " ".join(shlex.quote(p) for p in cmd),
+        }
+
+
+def _extrair_porta(texto: str, padrao: int = 0) -> int:
+    import re
+
+    match = re.search(r"\b(\d{4,5})\b", texto)
+    if match:
+        try:
+            return int(match.group(1))
+        except Exception:
+            return padrao
+    return padrao
+
+
+def _montar_payload_criacao(missao: str, resposta: str) -> dict:
+    import re
+
+    texto = f"{missao}\n{resposta}"
+    nome = "AgenteTeste"
+
+    match_nome = re.search(r"\b(agente(?:teste|test|dna)[a-z0-9_-]*)\b", texto, flags=re.IGNORECASE)
+    if match_nome:
+        raw_nome = match_nome.group(1)
+        nome = raw_nome[0].upper() + raw_nome[1:]
+
+    proposito = "Verificar integridade dos dados biológicos."
+    for marcador in ["Missão:", "Missao:", "Objetivo:"]:
+        if marcador.lower() in texto.lower():
+            try:
+                parte = texto.split(marcador, 1)[1].strip()
+                linha = parte.splitlines()[0].strip()
+                if linha:
+                    proposito = linha.strip("-• ")
+                    break
+            except Exception:
+                pass
+
+    porta = _extrair_porta(missao, 0)
+
+    return {
+        "nome": nome,
+        "tipo": "pessoa",
+        "proposito": proposito,
+        "contexto": texto[:2000],
+        "porta": porta,
+        "qi_nivel": "baixo",
+        "qe_nivel": "medio",
+        "criatividade": "media",
+        "missoes_especializadas": ["integridade", "autenticidade"],
+    }
+
+
 # ── Endpoints ──────────────────────────────────────────────────────────────────
 
 @app.get("/health")
@@ -400,6 +573,30 @@ async def health():
     }
 
 
+@app.get("/validar-saude-sistema")
+async def validar_saude_sistema(timeout_seconds: float = 5.0):
+    """Executa checklist em modo saúde do sistema e retorna diagnóstico consolidado."""
+    resultado = await _executar_checklist_cli(
+        modo="saude-sistema",
+        timeout=timeout_seconds,
+    )
+    payload = resultado.get("payload") if isinstance(resultado, dict) else None
+    if isinstance(payload, dict):
+        return JSONResponse({
+            "status": "ok" if payload.get("system_healthy") else "degradado",
+            "checklist": payload,
+            "meta": {
+                "exit_code": resultado.get("exit_code"),
+                "command": resultado.get("command"),
+            },
+        })
+
+    return JSONResponse({
+        "status": "erro_checklist",
+        "detalhes": resultado,
+    }, status_code=500)
+
+
 @app.post("/missao")
 async def receber_missao(req: MissaoRequest):
     if not req.descricao or len(req.descricao.strip()) < 3:
@@ -431,15 +628,79 @@ async def receber_missao(req: MissaoRequest):
         acao_executada = None
         if req.auto_executar is not False:
             if plano.tipo == "delegar" and plano.destino:
-                delegadores = {
-                    "arquiteto": delegar_para_arquiteto,
-                    "zelador": delegar_para_zelador,
-                    "oraculo": delegar_para_oraculo,
-                    "dem": delegar_para_dem,
-                }
-                handler = delegadores.get(plano.destino)
-                if handler is not None:
-                    acao_executada = await handler(req.descricao, resultado.get("resposta", ""))
+                if plano.destino == "arquiteto" and _deve_criar_agente(req.descricao, resultado.get("resposta", "")):
+                    try:
+                        checklist = await _executar_checklist_cli(
+                            modo="criacao",
+                            tipo="pessoa",
+                            timeout=5.0,
+                        )
+                        checklist_payload = checklist.get("payload") if isinstance(checklist, dict) else None
+                        if not checklist.get("ok") or not isinstance(checklist_payload, dict) or not checklist_payload.get("ready_for_creation", False):
+                            acao_executada = {
+                                "status": "bloqueado_preflight",
+                                "destino": "arquiteto",
+                                "motivo": "Checklist de criação falhou",
+                                "checklist": checklist,
+                            }
+                            _log_atividade(f"Missão [{mid}] bloqueada por preflight de criação (pessoa).")
+                        else:
+                            payload = _montar_payload_criacao(req.descricao, resultado.get("resposta", ""))
+                            acao_executada = await delegar_criar_agente(**payload)
+                            if isinstance(acao_executada, dict):
+                                acao_executada["preflight"] = checklist_payload
+                    except Exception as exc:
+                        logger.warning("[Flynn] Preflight/criação via Arquiteto falhou: %s", exc)
+                        acao_executada = {"status": "falha_criacao", "destino": "arquiteto", "erro": str(exc)}
+                elif plano.destino == "dem" and _deve_criar_programa(req.descricao, resultado.get("resposta", "")):
+                    try:
+                        checklist = await _executar_checklist_cli(
+                            modo="criacao",
+                            tipo="programa",
+                            timeout=5.0,
+                        )
+                        checklist_payload = checklist.get("payload") if isinstance(checklist, dict) else None
+                        if not checklist.get("ok") or not isinstance(checklist_payload, dict) or not checklist_payload.get("ready_for_creation", False):
+                            acao_executada = {
+                                "status": "bloqueado_preflight",
+                                "destino": "dem",
+                                "motivo": "Checklist de criação falhou",
+                                "checklist": checklist,
+                            }
+                            _log_atividade(f"Missão [{mid}] bloqueada por preflight de criação (programa).")
+                        else:
+                            acao_executada = await delegar_para_dem(req.descricao, resultado.get("resposta", ""))
+                            if isinstance(acao_executada, dict):
+                                acao_executada["preflight"] = checklist_payload
+                    except Exception as exc:
+                        logger.warning("[Flynn] Preflight/delegação para DEM falhou: %s", exc)
+                        acao_executada = {
+                            "status": "falha_delegacao",
+                            "destino": "dem",
+                            "erro": str(exc),
+                        }
+                else:
+                    delegadores = {
+                        "arquiteto": delegar_para_arquiteto,
+                        "zelador": delegar_para_zelador,
+                        "oraculo": delegar_para_oraculo,
+                        "dem": delegar_para_dem,
+                    }
+                    handler = delegadores.get(plano.destino)
+                    if handler is not None:
+                        try:
+                            acao_executada = await handler(req.descricao, resultado.get("resposta", ""))
+                        except Exception as exc:
+                            logger.warning(
+                                "[Flynn] Delegação para %s falhou: %s",
+                                plano.destino,
+                                exc,
+                            )
+                            acao_executada = {
+                                "status": "falha_delegacao",
+                                "destino": plano.destino,
+                                "erro": str(exc),
+                            }
             elif plano.tipo == "criar_script" and plano.script_nome and plano.script_conteudo:
                 acao_executada = {
                     "status": "criado",

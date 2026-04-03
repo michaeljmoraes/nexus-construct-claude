@@ -20,6 +20,26 @@ monitora evolução.
 - Trate `dna.yaml` como domínio/personalidade, `api.py` como aplicação e `neuro/` como infraestrutura de execução cognitiva.
 - Não invente dependências: se um framework não estiver presente no workspace, não o assuma como instalado.
 
+### Nomenclatura vigente
+- Operador oficial: Delphus.
+- Compose projects: `nexus-core-infra`, `nexus-core`, `nexus-core-programs`, `nexus-world`, `nexus-onboarding`.
+- Containers em runtime seguem `type-name` por stack.
+   - infra: `infra-*` (qdrant, redis, postgres, n8n, litellm, langfuse, grafana)
+   - core: `founder-*`, `generation-*` ou `person-*` (agentes pessoa/fundadores)
+   - programs: `program-*` (programas de sistema: contador, cronista, árbitro, tradutor, pesquisador)
+   - world: `visual-*`
+   - onboarding: `person-agenteteste*`
+- Mantenha nomes legados apenas como referência histórica quando necessário.
+
+### Padronização de portas
+- Core/persons: `8001` (story), `8002` (researcher), `8090-8091` (flynn)
+- Founders: `8100` (arquiteto), `8101` (oraculo), `8114` (deus_ex_machina)
+- Infra compartilhada: `3000` (langfuse), `3001` (grafana), `4000` (litellm), `5432` (postgres), `5678` (n8n), `6333-6334` (qdrant), `6379` (redis)
+- System: `9001` (contador), `9003` (cronista), `9004` (arbitro), `9005` (tradutor), `9006` (pesquisador)
+- World: `8200-8203` (world-server/dashboard), `25565` (minecraft)
+- Onboarding test: `5000-5999` com `person-agenteteste*`
+- Ao alterar portas ou nomes, atualizar também `docs/ESTADO-TECNICO-ATUAL.md`, `docs/PROMPT-ABERTURA.md` e o registro Obsidian correspondente.
+
 ### Estratégia de tokens e execução local
 - Nunca processe no chat volumes grandes de logs, vetores Qdrant, dumps extensos ou arquivos com mais de 100 linhas.
 - Quando isso acontecer, crie uma ferramenta local em `scripts/temp_tools/`, execute localmente e devolva apenas um resumo objetivo.
@@ -36,6 +56,38 @@ monitora evolução.
 - Se/quando `smolagents` for adotado, mantenha `NA2`–`NA7` como unidades isoladas de capacidade; não reescreva o fluxo inteiro sem necessidade comprovada.
 - Evite “corrigir” automaticamente estratégias de provider/key switching já existentes.
 - Segredos e chaves de provider devem viver em `.env` ou variáveis de ambiente; nunca em fallback literal dentro de arquivos Python.
+
+### Lição operacional crítica (DNA Lab — 2026-04-03)
+- Criar agente não é o mesmo que implantar agente: `POST /criar-agente` (Arquiteto) materializa arquivos; `POST /implantar-agente` (Zelador) sobe container.
+- O Arquiteto deve escrever artefatos em path montado do host (`/app/agents` preferencial, fallback `/agents`) para persistência real no workspace.
+- O Zelador deve resolver paths de `agents` e `shared` dinamicamente no container (`/agents`, `/app/agents`, `/app/shared`) antes do build.
+- Nomes de imagem/container Docker devem ser normalizados para minúsculo (`[a-z0-9_.-]`) para evitar falhas de deploy.
+- Critério de sucesso obrigatório para DNA Lab: (1) arquivos no host, (2) container `Up`, (3) `/health` 200.
+- Se Flynn retornar plano sem materialização, executar fallback operacional: Arquiteto `/criar-agente` → Zelador `/implantar-agente`.
+
+### Lição operacional crítica (Onboarding + descarte consciente — 2026-04-03)
+- Agentes de teste não permanecem ativos após validação técnica: destino padrão é **Floresta do Umbral** com perfil dormente.
+- O **The Curator** preserva ações, estado neural e aprendizados dos agentes dormentes para futura reativação sob demanda equivalente.
+- Agente de teste corrompido ou reprovado por integridade pode ser enviado ao **Vazio** (silêncio absoluto), saindo apenas por intervenção explícita do Arquiteto.
+- Onboarding obrigatório de 5 fases para novos agentes em primeira encarnação:
+   1. Nascimento (Arquiteto)
+   2. Despertar (Morpheus)
+   3. Treinamento (Trinity)
+   4. Teste Smith (resiliência)
+   5. Certificação (Oráculo + liberação Seraph)
+- Só após concluir as 5 fases o agente é considerado graduado e transita para o **Mundo** com vínculo Buddy ativo.
+
+### Lição operacional crítica (Compose Onboarding canônico — 2026-04-03)
+- O arquivo oficial do onboarding é `infra/docker-compose-onboarding.yml`.
+- O arquivo legado `infra/docker-compose-nexus-onboarding.yml` não deve ser recriado nem reutilizado.
+- No Zelador (`/implantar-agente`), os labels Docker de compose devem ser:
+   - `com.docker.compose.project=nexus-onboarding`
+   - `com.docker.compose.service=<service_slug>`
+- A renderização automática de compose via registry deve preservar:
+   - `name: nexus-onboarding`
+   - `nexus.agent_class=person`
+   - `container_name` no padrão `person-*`
+- Critério de aceite para novos agentes de teste: container `Up`, `/health` 200 e `docker inspect` com compose project `nexus-onboarding`.
 
 ---
 
@@ -105,6 +157,15 @@ NA7 (check) → NA5 (memória) → [NA2, NA3, NA4, NA6] paralelos → NA1 (sínt
 **Programas de Sistema:**
 - `contador` (9001), `cronista` (9003), `arbitro` (9004), `tradutor` (9005), `pesquisador` (9006)
 
+## Compose e identificação operacional
+
+- `infra/docker-compose-core-infra.yml` → projeto `nexus-core-infra` — serviços compartilhados
+- `infra/docker-compose.yml` → projeto `nexus-core` — fundadores + agentes pessoa
+- `infra/docker-compose-core-programs.yml` → projeto `nexus-core-programs` — programas de sistema
+- `infra/docker-compose-world.yml` → projeto `nexus-world` — mundo visual
+- `infra/docker-compose-onboarding.yml` → projeto `nexus-onboarding` — teste de onboarding
+- Labels canônicas devem ser mantidas em todos os serviços novos ou alterados: `com.docker.compose.project=<projeto>` e `com.docker.compose.service=<service>`.
+
 ---
 
 ## Stack Técnica
@@ -161,11 +222,13 @@ nexus-construct/
 │   └── litellm_config.yaml   # Roteamento de modelos (Anthropic, BB, OR, Ollama)
 │
 ├── infra/
-│   ├── docker-compose.yml         # núcleo: infra + fundadores + story
-│   ├── docker-compose-sistema.yml # programas de sistema
-│   ├── docker-compose-mundo.yml   # Minecraft + world-server + dashboard
-│   ├── config/                    # configs específicas de containers
-│   └── obsidian/                  # templates e estrutura inicial do vault
+│   ├── docker-compose-core-infra.yml  # infraestrutura: qdrant, redis, postgres, n8n, litellm, langfuse, grafana
+│   ├── docker-compose.yml             # núcleo: fundadores + agentes pessoa
+│   ├── docker-compose-core-programs.yml # programas de sistema
+│   ├── docker-compose-world.yml       # Minecraft + world-server + dashboard
+│   ├── docker-compose-onboarding.yml  # teste de onboarding
+│   ├── config/                        # configs específicas de containers
+│   └── obsidian/                      # templates e estrutura inicial do vault
 │
 ├── shared/
 │   ├── world_bridge.py       # Emissor de eventos para o mundo visual
@@ -199,33 +262,39 @@ nexus-construct/
 
 ## Docker Compose — Serviços por Arquivo
 
-### `infra/docker-compose.yml` (nexus / núcleo)
+### `infra/docker-compose-core-infra.yml` (nexus-core-infra)
 | Serviço | Container | Porta | Função |
 |---------|-----------|-------|--------|
-| qdrant | nexus-qdrant | 6333, 6334 | Vetor DB |
-| redis | nexus-redis | 6379 | Cache, pub/sub |
-| nexus-db | nexus-db | 5432 | PostgreSQL para LiteLLM |
-| n8n | nexus-n8n | 5678 | Orquestração |
-| litellm | nexus-litellm | 4000 | Gateway LLM |
-| langfuse-db | nexus-langfuse-db | — | PostgreSQL para Langfuse |
-| langfuse | nexus-langfuse | 3000 | Observabilidade LLM |
-| grafana | nexus-grafana | 3001 | Dashboards |
-| zelador | nexus-zelador | 9002 | Fundador |
-| arquiteto | nexus-arquiteto | 8100 | Fundador |
-| oraculo | nexus-oraculo | 8101 | Fundador |
-| deus_ex_machina | nexus-dem | 8114 | Fundador |
-| story | nexus-story | 8001 | Pessoa Agente |
+| qdrant | infra-qdrant | 6333, 6334 | Vetor DB |
+| redis | infra-redis | 6379 | Cache, pub/sub |
+| infra-db | infra-db | 5432 | PostgreSQL para LiteLLM |
+| n8n | infra-n8n | 5678 | Orquestração |
+| litellm | infra-litellm | 4000 | Gateway LLM |
+| langfuse-db | infra-langfuse-db | — | PostgreSQL para Langfuse |
+| langfuse | infra-langfuse | 3000 | Observabilidade LLM |
+| grafana | infra-grafana | 3001 | Dashboards |
 
-### `infra/docker-compose-sistema.yml` (nexus-sistema)
+### `infra/docker-compose.yml` (nexus-core)
+| Serviço | Container | Porta | Tipo |
+|---------|-----------|-------|------|
+| founder-zelador | founder-zelador | 9002 | Fundador |
+| founder-arquiteto | founder-arquiteto | 8100 | Fundador |
+| founder-oraculo | founder-oraculo | 8101 | Fundador |
+| founder-deus_ex_machina | founder-deus_ex_machina | 8114 | Fundador |
+| genysis-story | genysis-story | 8001 | Pessoa Agente |
+| person-researcher | person-researcher | 8002 | Pessoa Agente |
+| avatar-flynn | avatar-flynn | 8090-8091 | Pessoa Agente |
+
+### `infra/docker-compose-core-programs.yml` (nexus-core-programs)
 | Serviço | Container | Porta |
 |---------|-----------|-------|
-| contador | nexus-contador | 9001 |
-| cronista | nexus-cronista | 9003 |
-| arbitro | nexus-arbitro | 9004 |
-| tradutor | nexus-tradutor | 9005 |
-| pesquisador | nexus-pesquisador | 9006 |
+| accountant | program-accountant | 9001 |
+| chronicler | program-chronicler | 9003 |
+| arbiter | program-arbiter | 9004 |
+| translator | program-translator | 9005 |
+| researcher_program | program-researcher | 9006 |
 
-### `infra/docker-compose-mundo.yml` (nexus-mundo)
+### `infra/docker-compose-world.yml` (nexus-world)
 | Serviço | Container | Porta |
 |---------|-----------|-------|
 | minecraft-server | nexus-minecraft | 25565 |
@@ -249,6 +318,7 @@ nexus-construct/
 6. **WORLD_HTTP_URL=http://nexus-world:8200** para WorldBridge funcionar
 7. **Langfuse host interno:** `http://nexus-langfuse:3000` (não localhost)
 8. **Ollama host:** `http://host.docker.internal:11434` (Ollama roda no host)
+9. **DNA Lab bootstrap:** nunca considerar “agente criado” sem `cpf.py`, `shared/` no contexto de build e container saudável.
 
 ---
 

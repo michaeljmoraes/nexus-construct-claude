@@ -46,7 +46,7 @@
     {
       "name": "Prismarine Viewer (8202)",
       "runtimeExecutable": "docker",
-      "runtimeArgs": ["compose", "-f", "infra/docker-compose-mundo.yml", "up", "-d"],
+      "runtimeArgs": ["compose", "-f", "infra/docker-compose-world.yml", "up", "-d"],
       "port": 8202,
       "autoPort": false
     }

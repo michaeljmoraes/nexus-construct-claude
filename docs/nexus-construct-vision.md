@@ -7830,11 +7830,11 @@ O núcleo fundador tem 4 agentes. Zelador e Arquiteto são criados pelo Demiurgo
 
   🤖 Deus Ex Machina                                  Arquiteto (cria após Instrução 0)   Instrução 0 --- DNA completo + 7 NAs + endpoints de governança
 
-  📚 The Curator                                      Arquiteto + Oráculo valida          Arquiteto chama POST /criar-agente com DNA do Curator. Oráculo valida propósito primeiro.
+  📚 The Curator                                      Flynn + Arquiteto + Oráculo        Flynn solicita ao Arquiteto. Arquiteto consulta Oráculo. Se aprovado, cria e registra.
 
-  7 Programas de Sistema                              Arquiteto + DEM registra            Arquiteto cria cada Programa. DEM recebe webhook e registra como subordinado.
+  7 Programas de Sistema                              Flynn + DEM + Oráculo               Flynn solicita ao DEM. DEM valida propósito com Oráculo. Se aprovado, DEM solicita ao Arquiteto.
 
-  8 Programas da Biblioteca                           Arquiteto + DEM registra            Mesmo fluxo dos Programas de Sistema.
+  8 Programas da Biblioteca                           Flynn + DEM + Oráculo               Mesmo fluxo dos Programas de Sistema.
 
   Morpheus + Trinity                                  Arquiteto + Oráculo valida          Oráculo valida propósito. Arquiteto cria. Só após esses dois existirem, Pessoas Agentes podem ter onboarding.
 

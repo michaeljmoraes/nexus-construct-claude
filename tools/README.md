@@ -113,12 +113,62 @@ python tools/provider_manager.py set openrouter-gpt4 --no-persist
 
 ---
 
+## ✅ Agent Creation Checklist
+
+Checklist executável para validar pré-requisitos de criação de novos agentes (Pessoa ou Programa).
+
+### Uso
+
+```bash
+# Pré-check para criação de Agente Pessoa
+python tools/nx_agent_creation_checklist.py --modo criacao --tipo pessoa
+
+# Pré-check para criação de Agente Programa
+python tools/nx_agent_creation_checklist.py --modo criacao --tipo programa
+
+# Saída estruturada para automação (Flynn, pipelines)
+python tools/nx_agent_creation_checklist.py --modo criacao --tipo programa --format json
+
+# Validação de saúde sistêmica (operações)
+python tools/nx_agent_creation_checklist.py --modo saude-sistema --format json
+
+# Executar também validação real de propósito no Oráculo
+python tools/nx_agent_creation_checklist.py \
+   --modo criacao \
+   --tipo pessoa \
+   --validate-purpose \
+   --nome AgenteTeste \
+   --proposito "Analisar confiabilidade de integrações" \
+   --contexto "preflight"
+```
+
+### O que valida
+
+- Health dos agentes obrigatórios do fluxo
+   - Pessoa: Flynn, Arquiteto, Oráculo, Zelador
+   - Programa: Flynn, DEM, Oráculo, Arquiteto, Zelador
+- Presença de endpoints críticos do fluxo
+- (Opcional) Validação de propósito via `POST /validar-proposito` no Oráculo
+- Modo `saude-sistema`: saúde operacional dos agentes-core e endpoints essenciais
+
+### Código de retorno
+
+- `0`: pronto para criação
+- `2`: bloqueado (há checks com falha)
+
+### Integração com Flynn
+
+O endpoint `POST /missao` do Flynn agora roda esse checklist automaticamente antes de criação de Pessoa/Programa e bloqueia a execução quando `ready_for_creation=false`. Também existe `GET /validar-saude-sistema` para diagnóstico rápido do estado geral.
+
+---
+
 ## 📁 Estrutura
 
 ```
 tools/
 ├── README.md                    # Esta documentação
 ├── generate_founder_key.py      # Gerador de chaves seguras
+├── nx_agent_creation_checklist.py # Checklist de pré-validação de criação
 ├── provider_manager.py          # Gerenciador Python de provedores
 ├── claude-switch.bat            # Menu interativo Windows
 └── server.jar                   # Minecraft server (para V1.0)

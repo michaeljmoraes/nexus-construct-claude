@@ -1,10 +1,10 @@
-name: nexus-mundo
+name: nexus-world
 
 # ═══════════════════════════════════════════════════════════════
 # MUNDO VISUAL — Nexus Construct em Minecraft
 #
 # Como usar:
-#   1. docker compose -f infra/docker-compose-mundo.yml up -d
+#   1. docker compose -f infra/docker-compose-world.yml up -d
 #   2. Aguarde ~40s para o servidor inicializar
 #   3. Abra Minecraft Java Edition → Multiplayer → localhost:25565
 #   4. Envie missões para qualquer agente → veja os bots animarem
@@ -24,7 +24,11 @@ services:
   # ─────────────────────────────────────────────────────────────
   minecraft-server:
     image: itzg/minecraft-server:latest
-    container_name: nexus-minecraft
+    container_name: visual-minecraft-server
+    labels:
+      - nexus.kind=visual
+      - nexus.domain=world
+      - nexus.operator=delphus
     ports:
       - "25565:25565"
     environment:
@@ -49,7 +53,10 @@ services:
       - minecraft_data:/data
     restart: unless-stopped
     networks:
-      - nexus-network
+      nexus-network:
+        aliases:
+          - minecraft-server
+          - nexus-minecraft
 
   # ─────────────────────────────────────────────────────────────
   # WORLD SERVER — Node.js + mineflayer
@@ -60,7 +67,11 @@ services:
     build:
       context: ..
       dockerfile: world/Dockerfile
-    container_name: nexus-world
+    container_name: visual-world-server
+    labels:
+      - nexus.kind=visual
+      - nexus.domain=world
+      - nexus.operator=delphus
     ports:
       - "8200:8200"    # HTTP status/API
       - "8201:8201"    # WebSocket eventos
@@ -74,7 +85,10 @@ services:
       - WORLD_VIEW_PORT=8202
     restart: unless-stopped
     networks:
-      - nexus-network
+      nexus-network:
+        aliases:
+          - world-server
+          - nexus-world
     depends_on:
       - minecraft-server
 
@@ -86,7 +100,11 @@ services:
     build:
       context: ..
       dockerfile: world/Dockerfile.dashboard
-    container_name: nexus-dashboard
+    container_name: visual-dashboard
+    labels:
+      - nexus.kind=visual
+      - nexus.domain=world
+      - nexus.operator=delphus
     ports:
       - "8203:8203"
     env_file:
@@ -97,7 +115,10 @@ services:
       - DASHBOARD_PORT=8203
     restart: unless-stopped
     networks:
-      - nexus-network
+      nexus-network:
+        aliases:
+          - dashboard
+          - nexus-dashboard
     depends_on:
       - world-server
 
@@ -109,7 +130,7 @@ volumes:
     name: nexus-minecraft-data
 
 # ═══════════════════════════════════════════════════════════════
-# REDE — compartilhada com nexus-nucleo e nexus-sistema
+# REDE — compartilhada com nexus-nucleo e com os demais stacks canônicos
 # ═══════════════════════════════════════════════════════════════
 networks:
   nexus-network:

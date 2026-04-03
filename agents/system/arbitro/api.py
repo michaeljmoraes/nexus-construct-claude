@@ -6,19 +6,25 @@ import logging
 import os
 from datetime import datetime
 from pathlib import Path
+from typing import Any
 
 import yaml
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
 from openai import AsyncOpenAI
 
+from shared.disc import ensure_program_disc, install_program_continuity_middleware, load_yaml_disc
+
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [arbitro] %(levelname)s: %(message)s")
 logger = logging.getLogger(__name__)
 
 CONFIG_PATH = Path(__file__).parent / "config.yaml"
 config = yaml.safe_load(CONFIG_PATH.read_text())
+DISC_PATH = Path(__file__).with_name("disc.yaml")
+DISC_DATA: dict[str, Any] = load_yaml_disc(DISC_PATH)
 
 app = FastAPI(title="Árbitro", description=config["proposito"], version="1.0.0")
+install_program_continuity_middleware(app, name=config["name"], disc=DISC_DATA, logger_obj=logger)
 
 LITELLM_URL = os.getenv("LITELLM_URL", "http://litellm:4000")
 LITELLM_KEY = os.getenv("LITELLM_MASTER_KEY", "")
@@ -69,6 +75,24 @@ async def health():
         "porta": config["porta"],
         "proposito": config["proposito"],
     }
+
+
+@app.get("/disc")
+async def disc():
+    return DISC_DATA
+
+
+@app.on_event("startup")
+async def bootstrap_disc() -> None:
+    global DISC_DATA
+    try:
+        DISC_DATA = await ensure_program_disc(
+            name=config["name"],
+            source_path=DISC_PATH,
+            disc=DISC_DATA,
+        )
+    except Exception as exc:
+        logger.warning("[Disc] arbitro bootstrap falhou: %s", exc)
 
 
 @app.get("/metricas")

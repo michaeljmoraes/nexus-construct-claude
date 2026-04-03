@@ -1,6 +1,6 @@
 # PROJECT CONTEXT SCAN
 
-Generated at: 2026-04-02T22:57:23
+Generated at: 2026-04-03T22:00:00
 Root: c:/dev/ai-projects/nexus-construct
 
 ## Inventory
@@ -65,15 +65,10 @@ Root: c:/dev/ai-projects/nexus-construct
   - ### Fase atual real: **Fase 2 — Story Vivo**
   - ## 2. Infraestrutura Docker
   - ### `infra/docker-compose.yml` — projeto: `nexus` (núcleo)
-  - ### `infra/docker-compose-sistema.yml` — projeto: `nexus-sistema`
-  - ### `infra/docker-compose-mundo.yml` — projeto: `nexus-mundo`
-  - ## 3. Configuração LiteLLM
-- Preview: # Estado Técnico Atual — Nexus Construct *Gerado em: 2026-03-31 | Fase: 2 (Story Vivo)* --- ## 1. Resumo Executivo ### Fase atual real: **Fase 2 — Story Vivo** **O que está funcionando (verificado em runtime):** - 21 containers Docker rodando estáveis (sem restarts) - Todos os 5 fundadores respondendo health checks - S
+  - ### `infra/docker-compose.yml` — projeto: `nexus-core`
+  - ### `infra/docker-compose-system.yml` — projeto: `nexus-core-system`
+  - ### `infra/docker-compose-world.yml` — projeto: `nexus-world`
 ### docs/FASE-0-CHECKLIST.md
-- Headings:
-  - # NEXUS CONSTRUCT - CHECKLIST FASE 0: PRÉ-FLIGHT ✈️
-  - ## ✅ Softwares Instalados (9/10)
-  - ## ✅ Chaves API Configuradas (9/9)
   - ## ✅ Vault Obsidian
   - ### Estrutura (7/7 pastas)
   - ### Plugins Instalados (2/2)
@@ -233,12 +228,12 @@ Root: c:/dev/ai-projects/nexus-construct
   - FROM: FROM node:20-slim
   - EXPOSE: EXPOSE 8203
 ### Docker Compose
-- infra/docker-compose-mundo.yml
+- infra/docker-compose-world.yml
   - Services (3): minecraft-server, world-server, dashboard
-- infra/docker-compose-sistema.yml
+- infra/docker-compose-system.yml
   - Services (5): contador, cronista, arbitro, tradutor, pesquisador
 - infra/docker-compose.yml
-  - Services (14): qdrant, redis, nexus-db, n8n, litellm, langfuse-db, langfuse, grafana, zelador, arquiteto, oraculo, deus_ex_machina, story, researcher
+  - Services (22): infra-qdrant, infra-redis, infra-db, infra-n8n, infra-litellm, infra-langfuse-db, infra-langfuse, infra-grafana, founder-zelador, founder-arquiteto, founder-oraculo, founder-deus_ex_machina, genysis-story, person-researcher, avatar-flynn, program-accountant, program-chronicler, program-arbiter, program-translator, program-researcher, visual-minecraft-server, visual-world-server, visual-dashboard
 
 ## Agents/API map
 - agents/cosmology/arquiteto
@@ -484,8 +479,8 @@ Root: c:/dev/ai-projects/nexus-construct
 - world/world_server.js
 ### .yml (4)
 - .playwright-mcp/page-2026-04-02T00-57-30-712Z.yml
-- infra/docker-compose-mundo.yml
-- infra/docker-compose-sistema.yml
+- infra/docker-compose-world.yml
+- infra/docker-compose-system.yml
 - infra/docker-compose.yml
 ### .bat (2)
 - tools/claude-switch.bat

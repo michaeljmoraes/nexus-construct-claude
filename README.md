@@ -100,8 +100,8 @@ nexus-construct/
 │   └── obsidian/         # NA5 base (RAG) + ObsidianWriter
 ├── infra/
 │   ├── docker-compose.yml          # núcleo (nexus)
-│   ├── docker-compose-sistema.yml  # programas (nexus-sistema)
-│   └── docker-compose-mundo.yml    # mundo visual (nexus-mundo)
+│   ├── docker-compose-system.yml   # programas (nexus-core-system)
+│   └── docker-compose-world.yml    # mundo visual (nexus-world)
 ├── config/
 │   └── litellm_config.yaml         # 13 modelos roteados
 ├── world/

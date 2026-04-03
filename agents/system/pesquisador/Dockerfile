@@ -4,6 +4,7 @@ WORKDIR /app
 COPY agents/system/pesquisador/requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
+COPY shared/ ./shared/
 COPY agents/system/pesquisador/ .
 
 ENV PYTHONPATH=/app

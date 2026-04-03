@@ -101,7 +101,7 @@ def planear(
     if any(p in texto for p in ["novo programa", "programa novo", "serviço novo", "governança do programa"]):
         return ActionPlan(tipo="delegar", destino="dem", motivo="criação de programa ou governança de sistema")
 
-    if any(p in texto for p in ["novo agente", "criar agente", "agente novo", "dna lab", "gerar dna", "criação de agente"]):
+    if any(p in texto for p in ["novo agente", "criar agente", "agente novo", "agente de teste", "dna lab", "gerar dna", "criação de agente", "agente test"]):
         return ActionPlan(tipo="delegar", destino="arquiteto", motivo="criação de agente/código/DNA")
 
     if any(p in texto for p in ["infra", "container", "deploy", "build", "health", "reiniciar", "monitorar", "zelador"]):

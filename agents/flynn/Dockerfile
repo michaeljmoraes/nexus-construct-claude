@@ -6,6 +6,7 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 COPY agents/flynn/ .
 COPY shared/ ./shared/
+COPY tools/nx_agent_creation_checklist.py ./tools/nx_agent_creation_checklist.py
 
 ENV PYTHONPATH=/app
 ENV PYTHONUNBUFFERED=1

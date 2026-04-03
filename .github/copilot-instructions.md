@@ -15,6 +15,26 @@ Você está no projeto **Nexus Construct** (civilização de agentes IA). Seu pa
 - Se a tarefa envolver volume alto de dados, gere uma ferramenta local em `scripts/temp_tools/` e resuma o resultado.
 - Registre ferramentas geradas ou reutilizadas em `infra/toolbox.md` para reuso posterior.
 
+### Padrões vigentes do Nexus
+- Operador oficial: Delphus.
+- Compose projects: `nexus-core-infra`, `nexus-core`, `nexus-core-programs`, `nexus-world`, `nexus-onboarding`.
+- Containers ativos seguem `type-name` por stack:
+	- infra: `infra-*` (qdrant, redis, postgres, n8n, litellm, langfuse, grafana)
+	- core: `founder-*`, `generation-*` ou `person-*` (agentes pessoa/fundadores)
+	- programs: `program-*` (programas de sistema: contador, cronista, árbitro, tradutor, pesquisador)
+	- world: `visual-*`
+	- onboarding: `person-agenteteste*`
+- Ao editar compose ou documentação, preserve as labels canônicas e trate nomes legados apenas como históricos.
+
+### Padronização de portas e inventário
+- Core/persons: `8001` (story), `8002` (researcher), `8090-8091` (flynn)
+- Founders: `8100` (arquiteto), `8101` (oraculo), `8114` (deus_ex_machina)
+- System: `9001` (contador), `9003` (cronista), `9004` (arbitro), `9005` (tradutor), `9006` (pesquisador)
+- World: `8200-8203` (world-server/dashboard), `25565` (minecraft)
+- Infra compartilhada: `3000`, `3001`, `4000`, `5432`, `5678`, `6333-6334`, `6379`
+- Onboarding test: `5000-5999`
+- Inventário e mapeamento de portas devem ser atualizados sempre que houver mudança de runtime, e a lição deve ser registrada em `docs/ESTADO-TECNICO-ATUAL.md`, `docs/PROMPT-ABERTURA.md` e nas memórias Obsidian.
+
 ## Fonte de contexto obrigatória (ordem de leitura)
 Sempre que iniciar uma sessão neste workspace, leia nesta ordem:
 1. `docs/PROJECT-CONTEXT-SCAN.md` (varredura consolidada do estado atual)
@@ -47,6 +67,45 @@ Antes de editar qualquer coisa, siga este checklist mental:
 - Em integrações de mundo, respeitar `WORLD_HTTP_URL=http://nexus-world:8200`.
 - Não substituir nem “corrigir automaticamente” estratégias de provider/key switching já existentes.
 
+### Lição persistida — DNA Lab materialização (2026-04-03)
+- Separar claramente **criação** de **implantação**:
+	- Arquiteto `POST /criar-agente` gera arquivos
+	- Zelador `POST /implantar-agente` cria imagem/container
+- Em fluxos de geração de agente, validar sempre:
+	1. artefatos em `agents/<nome>/` no host
+	2. presença de `cpf.py` quando `api.py` importar `CPF`
+	3. contexto de build contendo `shared/`
+	4. container `Up` + `GET /health` 200
+- Em código de deploy Docker, normalizar nomes de imagem/container para minúsculo antes do `build/run`.
+- Em serviços containerizados que escrevem código, usar path montado (`/app/agents` com fallback `/agents`) e nunca assumir path relativo implícito.
+
+### Lição persistida — descarte consciente e onboarding (2026-04-03)
+- Agentes de teste pós-validação devem ser encaminhados à **Floresta do Umbral** em estado dormente (não ficam ativos sem missão).
+- O **The Curator** preserva memória e aprendizados para permitir reativação do mesmo perfil quando a demanda reaparecer.
+- Agentes de teste corrompidos/reprovados por integridade podem ser enviados ao **Vazio**, com retorno apenas por intervenção explícita do Arquiteto.
+- Onboarding obrigatório em 5 fases para novos agentes antes do Mundo:
+	1. Nascimento (Arquiteto)
+	2. Despertar (Morpheus)
+	3. Treinamento (Trinity)
+	4. Teste Smith (resiliência)
+	5. Certificação (Oráculo + liberação Seraph)
+- Critério de graduação: 5/5 fases concluídas + vínculo Buddy ativo; só então o agente recebe operação real no Mundo.
+
+### Lição persistida — compose do onboarding canônico (2026-04-03)
+- O compose de onboarding canônico é **somente** `infra/docker-compose-onboarding.yml`.
+- Não recriar nem usar `infra/docker-compose-nexus-onboarding.yml` (legado removido).
+- Em deploy via Docker SDK no Zelador, definir sempre:
+	- `com.docker.compose.project=nexus-onboarding`
+	- `com.docker.compose.service=<service_slug>`
+- Na geração automática de onboarding (`onboarding_registry.json` + render de compose), manter:
+	- `name: nexus-onboarding`
+	- `nexus.agent_class=person` (nunca `pessoa`)
+	- `container_name` canônico `person-*`
+- Checklist obrigatório pós-criação de agente de teste:
+	1. `docker inspect <container>` com `com.docker.compose.project=nexus-onboarding`
+	2. `GET /health` 200
+	3. entrada atualizada no compose canônico e no registry
+
 ## Mapa rápido do sistema
 - `agents/cosmology/*`: fundadores (FastAPI + LangGraph + DNA + neuro NA1..NA7)
 - `agents/system/*`: programas de sistema (FastAPI direto, sem CPF)
@@ -71,9 +130,10 @@ Antes de editar qualquer coisa, siga este checklist mental:
 - `infra/`: composição, observabilidade e apoio operacional.
 
 ## Comandos úteis de validação (Windows/PowerShell)
+- Infra: `docker compose -f infra/docker-compose-core-infra.yml ps`
 - Núcleo: `docker compose -f infra/docker-compose.yml ps`
-- Sistema: `docker compose -f infra/docker-compose-sistema.yml ps`
-- Mundo: `docker compose -f infra/docker-compose-mundo.yml ps`
+- Programas: `docker compose -f infra/docker-compose-core-programs.yml ps`
+- Mundo: `docker compose -f infra/docker-compose-world.yml ps`
 - Health Story: `curl http://localhost:8001/health`
 - Health Zelador: `curl http://localhost:9002/saude`
 - Health Oráculo: `curl http://localhost:8101/health`

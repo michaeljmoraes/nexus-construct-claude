@@ -4,6 +4,7 @@ Fundador 2: cria agentes, gera DNA + 7 NeuroAgentes + API. O construtor da civil
 """
 import logging
 import os
+import re
 import sys
 from contextlib import asynccontextmanager
 from datetime import datetime
@@ -123,21 +124,23 @@ async def criar_agente(req: CriarAgenteRequest):
     """
     from shared.arquiteto.neuro_generator import NeuroGenerator
 
-    logger.info(f"[Arquiteto] Criando agente: {req.nome} (tipo={req.tipo})")
+    nome_final = _resolver_nome_agente(req.nome, req.tipo)
+    porta_final = _resolver_porta(req.porta, req.tipo)
+    logger.info(f"[Arquiteto] Criando agente: {nome_final} (tipo={req.tipo}, porta={porta_final})")
 
     # Montar DNA completo
     agente_dna = {
-        "name": req.nome,
+        "name": nome_final,
         "tipo": req.tipo,
         "subtipo": "pessoa" if req.tipo == "pessoa" else req.tipo,
         "encarnacao_atual": 1,
         "ciclos_totais": req.ciclos_totais,
         "ciclos_restantes": req.ciclos_totais,
         "legado_score": 0.0,
-        "casa": f"vila_{req.nome}" if req.tipo == "pessoa" else "cosmologia_nucleo",
-        "territorio": req.nome,
+        "casa": f"vila_{nome_final}" if req.tipo == "pessoa" else "cosmologia_nucleo",
+        "territorio": nome_final,
         "proposito": req.proposito,
-        "porta": req.porta,
+        "porta": porta_final,
         "qi_nivel": req.qi_nivel,
         "qe_nivel": req.qe_nivel,
         "criatividade": req.criatividade,
@@ -149,7 +152,7 @@ async def criar_agente(req: CriarAgenteRequest):
             "na4": "qwen-local",
             "na6": "phi3-local",
         },
-        "akashico_collection": f"akashico_{req.nome}",
+        "akashico_collection": f"akashico_{nome_final}",
         "missoes_especializadas": req.missoes_especializadas,
     }
 
@@ -162,31 +165,36 @@ async def criar_agente(req: CriarAgenteRequest):
     # Gerar todos os arquivos via NeuroGenerator
     try:
         generator = NeuroGenerator()
-        resultado = await generator.generate_all(req.nome, agente_dna)
+        resultado = await generator.generate_all(nome_final, agente_dna)
     except Exception as e:
-        logger.error(f"[Arquiteto] Erro ao gerar agente {req.nome}: {e}")
+        logger.error(f"[Arquiteto] Erro ao gerar agente {nome_final}: {e}")
         raise HTTPException(status_code=500, detail=f"Erro na geração: {str(e)}")
 
     # Gerar cpf.py (cópia do template de cpf)
-    cpf_gerado = await _gerar_cpf(req.nome, agente_dna)
+    cpf_gerado = await _gerar_cpf(nome_final, agente_dna)
 
     # Registrar nascimento no Obsidian vault
-    await _registrar_obsidian(req.nome, agente_dna)
+    await _registrar_obsidian(nome_final, agente_dna)
 
-    # Notificar Zelador para registrar o agente
-    await _notificar_zelador(req.nome, f"http://localhost:{req.porta}")
+    # Arquiteto aciona Zelador para implantar o agente
+    implantacao = await _solicitar_implantacao_zelador(
+        nome=nome_final,
+        tipo=req.tipo,
+        porta=porta_final,
+    )
 
     return JSONResponse({
         "status": "criado",
-        "agente": req.nome,
+        "agente": nome_final,
         "tipo": req.tipo,
-        "porta": req.porta,
+        "porta": porta_final,
         "arquivos_criados": resultado["total_files"] + (1 if cpf_gerado else 0),
         "neuro_files": resultado["neuro_files"],
         "dna_file": resultado["dna_file"],
         "api_file": resultado["api_file"],
         "cpf_file": cpf_gerado,
-        "proximo_passo": f"cd agents/{req.nome} && pip install -r requirements.txt && python api.py",
+        "implantacao": implantacao,
+        "proximo_passo": f"Aguardar implantação do Zelador e validar http://localhost:{porta_final}/health",
         "timestamp": datetime.now().isoformat(),
     })
 
@@ -237,16 +245,91 @@ def _default_weights() -> dict:
     }
 
 
+def _resolver_nome_agente(nome_sugerido: str, tipo: str) -> str:
+    """Resolve nome final do agente; para pedidos genéricos gera próximo AgenteTesteNN."""
+    nome_limpo = (nome_sugerido or "").strip()
+    if tipo != "pessoa":
+        return nome_limpo or "AgenteSistema"
+
+    if nome_limpo and not re.fullmatch(r"agente(?:teste|test|dna)?", nome_limpo, flags=re.IGNORECASE):
+        return nome_limpo
+
+    agents_root = _agents_root()
+    maior = 0
+    if agents_root.exists():
+        for child in agents_root.iterdir():
+            if not child.is_dir():
+                continue
+            match = re.fullmatch(r"AgenteTeste(\d+)", child.name)
+            if match:
+                maior = max(maior, int(match.group(1)))
+
+    return f"AgenteTeste{maior + 1:02d}"
+
+
+def _portas_em_uso() -> set[int]:
+    """Lista portas já declaradas nos DNAs de agentes existentes."""
+    portas: set[int] = set()
+    agents_root = _agents_root()
+    if not agents_root.exists():
+        return portas
+
+    for dna_file in agents_root.rglob("dna.yaml"):
+        try:
+            with open(dna_file, "r", encoding="utf-8") as handle:
+                payload = yaml.safe_load(handle) or {}
+            porta = payload.get("porta")
+            if isinstance(porta, int) and porta > 0:
+                portas.add(porta)
+        except Exception:
+            continue
+
+    return portas
+
+
+def _resolver_porta(porta_sugerida: int, tipo: str) -> int:
+    """Resolve porta final de forma autônoma quando não vier explícita."""
+    portas_usadas = _portas_em_uso()
+
+    if porta_sugerida > 0 and porta_sugerida not in portas_usadas:
+        return porta_sugerida
+
+    if tipo == "pessoa":
+        for porta in range(5002, 6000):
+            if porta not in portas_usadas:
+                return porta
+    else:
+        for porta in range(8200, 9000):
+            if porta not in portas_usadas:
+                return porta
+
+    raise HTTPException(status_code=503, detail="Nenhuma porta livre encontrada para implantação")
+
+
+def _agents_root() -> Path:
+    """Resolve writable agents root in container or local workspace."""
+    configured = os.getenv("NEXUS_AGENTS_ROOT")
+    if configured:
+        return Path(configured)
+
+    for candidate in (Path("/app/agents"), Path("/agents"), project_root / "agents"):
+        if candidate.exists():
+            return candidate
+
+    return project_root / "agents"
+
+
 async def _gerar_cpf(agent_name: str, agente_dna: dict) -> Optional[str]:
     """Copies the CPF template to the new agent's directory."""
     try:
         tipo = agente_dna.get("tipo", "pessoa")
+        agents_root = _agents_root()
         if tipo == "cosmologia":
-            agent_dir = project_root / "agents" / "cosmology" / agent_name
+            agent_dir = agents_root / "cosmology" / agent_name
         elif tipo == "programa":
-            agent_dir = project_root / "agents" / "programas" / agent_name
+            agent_dir = agents_root / "programas" / agent_name
         else:
-            agent_dir = project_root / "agents" / agent_name
+            agent_dir = agents_root / agent_name
 
         # Read the Arquiteto's own cpf.py as a template base
         cpf_template = Path(__file__).parent / "cpf.py"
@@ -294,6 +377,43 @@ async def _notificar_zelador(nome: str, url: str) -> None:
         logger.info(f"[Arquiteto] Zelador notificado: {nome} registrado.")
     except Exception as e:
         logger.warning(f"[Arquiteto] Zelador indisponível para registrar {nome}: {e}")
+
+
+async def _solicitar_implantacao_zelador(nome: str, tipo: str, porta: int) -> dict:
+    """Solicita ao Zelador a implantação do agente recém-criado."""
+    import httpx
+
+    zelador_url = os.getenv("ZELADOR_URL", "http://nexus-zelador:9002")
+    payload = {
+        "nome": nome,
+        "tipo": tipo,
+        "porta": porta,
+    }
+
+    try:
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            response = await client.post(f"{zelador_url}/implantar-agente", json=payload)
+            try:
+                body = response.json()
+            except Exception:
+                body = {"raw": response.text}
+
+        return {
+            "status_code": response.status_code,
+            "ok": response.is_success,
+            "destino": "zelador",
+            "url": zelador_url,
+            "resposta": body,
+        }
+    except Exception as exc:
+        logger.warning(f"[Arquiteto] Falha ao solicitar implantação ao Zelador: {exc}")
+        return {
+            "status_code": 0,
+            "ok": False,
+            "destino": "zelador",
+            "url": zelador_url,
+            "erro": str(exc),
+        }
 
 
 if __name__ == "__main__":

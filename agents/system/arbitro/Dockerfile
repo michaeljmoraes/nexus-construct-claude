@@ -4,6 +4,7 @@ WORKDIR /app
 COPY agents/system/arbitro/requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
+COPY shared/ ./shared/
 COPY agents/system/arbitro/ .
 
 ENV PYTHONPATH=/app
