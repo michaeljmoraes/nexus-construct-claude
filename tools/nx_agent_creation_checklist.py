@@ -105,7 +105,7 @@ def _request_json(url: str, method: str = "GET", body: dict[str, Any] | None = N
 
 def check_health(agent: str, timeout: float) -> CheckResult:
     base = BASE_URLS[agent].rstrip("/")
-    endpoint = "/saude" if agent == "zelador" else "/health"
+    endpoint = "/health"
     status, payload, raw = _request_json(f"{base}{endpoint}", timeout=timeout)
     ok = status == 200
     details = f"{agent} {endpoint} -> {status}"

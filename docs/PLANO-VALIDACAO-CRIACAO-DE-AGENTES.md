@@ -47,7 +47,7 @@ Para cada agente obrigatório, validar health endpoint:
 - Flynn: `GET /health`
 - Arquiteto: `GET /health`
 - Oráculo: `GET /health`
-- Zelador: `GET /health` ou `GET /saude`
+- Zelador: `GET /health`
 - Deus Ex Machina (somente Programas): `GET /health`
 
 Regra:

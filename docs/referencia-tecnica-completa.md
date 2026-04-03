@@ -91,7 +91,7 @@ agents/{tipo}/{nome}/
 | 6333/6334 | Qdrant HTTP/gRPC | infra-qdrant |
 | 6379 | Redis | infra-redis |
 | 8001–8099 | Pessoas Agentes | genysis-story (8001), person-researcher (8002), avatar-flynn (8090) |
-| 8100–8114 | Cosmologia | founder-arquiteto (8100), founder-oraculo (8101), founder-deus_ex_machina (8114) |
+| 8100–8114 | Cosmologia | founder-architect (8100), founder-oracle (8101), founder-deus_ex_machina (8114) |
 | 8200–8203 | Mundo Visual | visual-world-server, visual-dashboard |
 | 9001–9006 | Sistema | program-accountant, program-chronicler, program-arbiter, program-translator, program-researcher |
 | 25565 | Minecraft | visual-minecraft-server |
@@ -133,9 +133,9 @@ nexus-obsidian-vault
 ### Agentes — Cosmologia
 | Agente | Path Base | Porta |
 |---|---|---|
-| Zelador | `agents\cosmology\zelador\` | 9002 |
-| Arquiteto | `agents\cosmology\arquiteto\` | 8100 |
-| Oráculo | `agents\cosmology\oraculo\` | 8101 |
+| Caretaker | `agents\cosmology\zelador\` | 9002 |
+| Architect | `agents\cosmology\arquiteto\` | 8100 |
+| Oracle | `agents\cosmology\oraculo\` | 8101 |
 | Deus Ex Machina | `agents\cosmology\deus_ex_machina\` | 8114 |
 
 ### Agentes — Pessoas
@@ -190,7 +190,7 @@ nexus-obsidian-vault
 
 ### Zelador (9002) — Guardião da Infraestrutura
 - **Criado manualmente** — sem CPF, sem DNA, sem LangGraph
-- **Endpoints:** `GET /health`, `GET /saude`, `GET /agentes`, `GET /servico/{nome}`, `POST /registrar-agente`
+- **Endpoints:** `GET /health`, `GET /agentes`, `GET /servico/{nome}`, `POST /registrar-agente`
 - **Monitora:** qdrant, litellm, ollama, n8n, redis + todos os agentes
 - **Bug P0:** litellm marcado "down" — fix: `SERVICE_HEADERS["litellm"] = {"Authorization": f"Bearer {NEXUS_FOUNDER_KEY}"}`
 

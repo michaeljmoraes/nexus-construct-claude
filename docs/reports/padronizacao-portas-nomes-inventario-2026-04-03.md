@@ -94,9 +94,9 @@ Regra:
 | `infra-langfuse-db` | `postgres:15-alpine` | `5432` | core/infra |
 | `infra-langfuse` | `langfuse/langfuse:2` | `3000` | core/infra |
 | `infra-grafana` | `grafana/grafana:latest` | `3001` | core/infra |
-| `founder-zelador` | `nexus-core-zelador` | `9002` | core/agente |
-| `founder-arquiteto` | `nexus-core-arquiteto` | `8100` | core/agente |
-| `founder-oraculo` | `nexus-core-oraculo` | `8101` | core/agente |
+| `founder-caretaker` | `nexus-core-caretaker` | `9002` | core/agente |
+| `founder-architect` | `nexus-core-architect` | `8100` | core/agente |
+| `founder-oracle` | `nexus-core-oracle` | `8101` | core/agente |
 | `founder-deus_ex_machina` | `nexus-core-deus_ex_machina` | `8114` | core/agente |
 | `genysis-story` | `nexus-core-story` | `8001` | core/pessoa |
 | `person-researcher` | `nexus-core-researcher` | `8002` | core/pessoa |

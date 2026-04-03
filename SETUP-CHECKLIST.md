@@ -88,7 +88,7 @@ estão marcados.
 - [x] `docker-compose-world.yml` (nexus-world) subindo
       Containers: minecraft-server, world-server, dashboard
 - [ ] LiteLLM respondendo modelos: `curl http://localhost:4000/models`
-      (estava degradado — litellm e n8n com falha de conexão no zelador/saude)
+      (estava degradado — litellm e n8n com falha de conexão no zelador/health)
 - [x] Qdrant UP: `curl http://localhost:6333/healthz`
 - [x] Redis UP: `docker exec nexus-redis redis-cli ping`
 - [x] Langfuse UP: `http://localhost:3000`
@@ -102,7 +102,7 @@ estão marcados.
 
 - [x] `story` respondendo: `curl http://localhost:8001/health`
       → `{"status":"vivo","ciclos_restantes":980,"legado_score":0.04}`
-- [x] `zelador` respondendo: `curl http://localhost:9002/saude`
+- [x] `zelador` respondendo: `curl http://localhost:9002/health`
       → `{"zelador":"vivo","infraestrutura":"degradada"}`
 - [ ] `zelador` infraestrutura → mudar de "degradada" para "operacional"
       (litellm e n8n estão down segundo zelador — investigar)

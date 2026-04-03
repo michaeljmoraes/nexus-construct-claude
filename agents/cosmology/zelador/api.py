@@ -115,15 +115,9 @@ app = FastAPI(
 @app.get("/health")
 async def health():
     """
-    Status completo da infraestrutura — checkpoint principal do Zelador.
-    Compatível com curl http://localhost:9002/health e /saude.
+    Status completo da infraestrutura — checkpoint principal do Zelador/Caretaker.
+    Endpoint canônico: /health.
     """
-    return await _saude_completa()
-
-
-@app.get("/saude")
-async def saude_alias():
-    """Alias de /health para compatibilidade com a documentação."""
     return await _saude_completa()
 
 

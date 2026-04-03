@@ -15,7 +15,7 @@ Leia antes de qualquer ação:
 
 Stack ativa (docker ps | grep nexus):
 - core/infra: infra-qdrant:6333-6334, infra-redis:6379, infra-db:5432, infra-n8n:5678, infra-litellm:4000, infra-langfuse-db:5432, infra-langfuse:3000, infra-grafana:3001
-- core/agentes: founder-zelador:9002, founder-arquiteto:8100, founder-oraculo:8101, founder-deus_ex_machina:8114, genysis-story:8001, person-researcher:8002, avatar-flynn:8090-8091
+- core/agentes: founder-caretaker:9002, founder-architect:8100, founder-oracle:8101, founder-deus_ex_machina:8114, genysis-story:8001, person-researcher:8002, avatar-flynn:8090-8091
 - sistema: program-accountant:9001, program-chronicler:9003, program-arbiter:9004, program-translator:9005, program-researcher:9006
 - mundo: visual-minecraft-server:25565, visual-world-server:8200-8202, visual-dashboard:8203
 

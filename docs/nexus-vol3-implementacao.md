@@ -159,7 +159,7 @@ Após cada fase, execute estes comandos para confirmar que está funcionando ant
 
   3          Núcleo              Langfuse UI → ver trace da missão de Story com todos os nodes curl http://localhost:8001/missao \[missão complexa\] → score de qualidade \> 0 Grafana :3001 → Story aparece no dashboard
 
-  5          Cosmologia Núcleo   curl http://localhost:8100/health → Arquiteto respondendo curl http://localhost:8101/health → Oráculo respondendo curl http://localhost:8102/health → Curator respondendo curl http://localhost:9002/saude → Zelador: todos os serviços Up
+  5          Cosmologia Núcleo   curl http://localhost:8100/health → Arquiteto respondendo curl http://localhost:8101/health → Oráculo respondendo curl http://localhost:8102/health → Curator respondendo curl http://localhost:9002/health → Zelador: todos os serviços Up
 
   9          Bootstrap           ./scripts/bootstrap.sh → executa e mostra progresso Aguardar finalização curl http://localhost:8000/status → 31 agentes ativos Grafana → 31 linhas no dashboard principal
 

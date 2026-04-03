@@ -46,7 +46,7 @@ services:
     environment:
       - LITELLM_URL=http://infra-litellm:4000
       - LITELLM_MASTER_KEY=nexus_PrFowUHGxClg9IqespXKEJB7zihvtcAn
-      - ZELADOR_URL=http://founder-zelador:9002
+      - ZELADOR_URL=http://founder-caretaker:9002
       - LANGFUSE_URL=http://infra-langfuse:3000
       - CONTADOR_PORT=9001
     restart: always

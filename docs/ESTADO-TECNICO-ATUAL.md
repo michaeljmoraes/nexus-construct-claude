@@ -78,9 +78,9 @@
 
 | Container | Imagem | Porta(s) |
 |---|---|---|
-| `founder-zelador` | `nexus-core-zelador` | `9002` |
-| `founder-arquiteto` | `nexus-core-arquiteto` | `8100` |
-| `founder-oraculo` | `nexus-core-oraculo` | `8101` |
+| `founder-caretaker` | `nexus-core-caretaker` | `9002` |
+| `founder-architect` | `nexus-core-architect` | `8100` |
+| `founder-oracle` | `nexus-core-oracle` | `8101` |
 | `founder-deus_ex_machina` | `nexus-core-deus_ex_machina` | `8114` |
 | `genysis-story` | `nexus-core-story` | `8001` |
 | `person-researcher` | `nexus-core-researcher` | `8002` |
@@ -115,7 +115,7 @@
 - Containers Docker rodando estáveis com nomenclatura padronizada por classe (`founder-*`, `person-*`, `infra-*`, `program-*`, `visual-*`)
 - Todos os 5 fundadores respondendo health checks
 - Story (8001): `ciclos_restantes=980`, `legado_score=0.04`, aceitando missões
-- Zelador (9002): `/saude` retorna status da infraestrutura
+- Zelador (9002): `/health` retorna status da infraestrutura
 - Arquiteto (8100), Oráculo (8101), DEM (8114): health OK
 - 5 Programas de Sistema rodando (contador, cronista, arbitro, tradutor, pesquisador)
 - LiteLLM (4000): roteamento configurado para 12 modelos, UP (autenticação requerida)
@@ -137,7 +137,7 @@
 **O que está pendente:**
 - Langfuse sem organização/projeto criados (keys prontas, falta setup inicial via UI)
 - Obsidian MCP não ativo (plugin não instalado/configurado)
-- Zelador reporta litellm e n8n como "down" em `/saude` — provavelmente timeout de
+- Zelador reporta litellm e n8n como "down" em `/health` — provavelmente timeout de
   conexão interna (litellm UP mas zelador usa URL interna diferente)
 - Vigia de Tokens (Task Scheduler) não configurado
 - Modelos Ollama — validar se todos os 4 estão baixados localmente
@@ -170,9 +170,9 @@ O Nexus foi reorganizado em **3 stacks separados** para melhor segregação:
 
 | Serviço | Container | Porta | Tipo | Status |
 |---------|-----------|-------|------|--------|
-| founder-zelador | founder-zelador | 9002 | Fundador | ✅ UP |
-| founder-arquiteto | founder-arquiteto | 8100 | Fundador | ✅ UP |
-| founder-oraculo | founder-oraculo | 8101 | Fundador | ✅ UP |
+| founder-caretaker | founder-caretaker | 9002 | Founders | ✅ UP |
+| founder-architect | founder-architect | 8100 | Founders | ✅ UP |
+| founder-oracle | founder-oracle | 8101 | Founders | ✅ UP |
 | founder-deus_ex_machina | founder-deus_ex_machina | 8114 | Fundador | ✅ UP |
 | genysis-story | genysis-story | 8001 | Pessoa Agente | ✅ UP |
 | person-researcher | person-researcher | 8002 | Pessoa Agente | ✅ UP |
@@ -282,7 +282,7 @@ tradutor, pesquisador, story. Todos conectados. Boot delay: 40s.
 *(Sem dna.yaml, sem cpf.py — criado manualmente, mais simples que os demais)*
 
 **O que faz:**
-- `GET /saude` e `GET /health` → status de todos os serviços (qdrant, litellm, ollama, n8n, redis)
+- `GET /health` → status de todos os serviços (qdrant, litellm, ollama, n8n, redis)
 - Monitora serviços via HTTP com timeout de 5s
 - Retorna `infraestrutura: operacional|degradada|crítica` baseado em % de serviços UP
 - Registra agentes que se apresentam
@@ -597,7 +597,7 @@ playwright, context7, sequential-thinking, gemini, notebooklm
 **P0 — Bloqueantes:**
 1. **Zelador reporta litellm e n8n como down** — investigar URL interna
    (`http://litellm:4000` vs `http://nexus-litellm:4000` dentro do compose)
-   Impacto: zelador/saude mostra `infraestrutura: degradada`
+  Impacto: zelador/health mostra `infraestrutura: degradada`
 
 2. **Langfuse sem projeto configurado** — acessar `http://localhost:3000`,
    criar organização "nexus-construct", projeto "nexus". Keys já no .env.

@@ -135,7 +135,7 @@ Antes de editar qualquer coisa, siga este checklist mental:
 - Programas: `docker compose -f infra/docker-compose-core-programs.yml ps`
 - Mundo: `docker compose -f infra/docker-compose-world.yml ps`
 - Health Story: `curl http://localhost:8001/health`
-- Health Zelador: `curl http://localhost:9002/saude`
+- Health Zelador: `curl http://localhost:9002/health`
 - Health Oráculo: `curl http://localhost:8101/health`
 
 ## Cobertura da varredura atual

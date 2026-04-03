@@ -277,9 +277,9 @@ nexus-construct/
 ### `infra/docker-compose.yml` (nexus-core)
 | Serviço | Container | Porta | Tipo |
 |---------|-----------|-------|------|
-| founder-zelador | founder-zelador | 9002 | Fundador |
-| founder-arquiteto | founder-arquiteto | 8100 | Fundador |
-| founder-oraculo | founder-oraculo | 8101 | Fundador |
+| founder-caretaker | founder-caretaker | 9002 | Founders |
+| founder-architect | founder-architect | 8100 | Founders |
+| founder-oracle | founder-oracle | 8101 | Founders |
 | founder-deus_ex_machina | founder-deus_ex_machina | 8114 | Fundador |
 | genysis-story | genysis-story | 8001 | Pessoa Agente |
 | person-researcher | person-researcher | 8002 | Pessoa Agente |

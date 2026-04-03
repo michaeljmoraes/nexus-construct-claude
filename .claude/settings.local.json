@@ -75,7 +75,7 @@
       "Bash(sed -i 's/      - STORY_PORT=8001/      - STORY_PORT=8001\\\\n      - WORLD_HTTP_URL=http:\\\\/\\\\/nexus-world:8200/' C:/dev/ai-projects/nexus-construct/infra/docker-compose.yml)",
       "Bash(curl -s -X POST http://localhost:8001/missao -H 'Content-Type: application/json' -d '{\"\"\"\"conteudo\"\"\"\": \"\"\"\"crie um post sobre inteligência artificial\"\"\"\"}')",
       "Bash(curl -s -X POST http://localhost:8001/missao -H 'Content-Type: application/json' -d '{\"\"\"\"descricao\"\"\"\": \"\"\"\"crie um post sobre inteligência artificial\"\"\"\"}')",
-      "Bash(curl -s http://localhost:9002/saude)",
+      "Bash(curl -s http://localhost:9002/health)",
       "Bash(python -m json.tool)",
       "Bash(curl -s http://localhost:8202/)",
       "Bash(curl -s http://localhost:8203/api/status)",

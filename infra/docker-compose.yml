@@ -13,23 +13,23 @@ name: nexus-core
 services:
 
 # ═══════════════════════════════════════════════════════════════
-# FUNDADORES — Containers isolados (1 agente = 1 container)
+# FOUNDERS — Containers isolados (1 agente = 1 container)
 # ═══════════════════════════════════════════════════════════════
   # build context = raiz do projeto (../) para acessar shared/
-  founder-zelador:
+  founder-caretaker:
     build:
       context: ..
       dockerfile: agents/cosmology/zelador/Dockerfile
-    container_name: founder-zelador
+    container_name: founder-caretaker
     labels:
       - nexus.kind=agent
       - nexus.domain=core
       - nexus.layer=founders
       - nexus.agent_class=founder
-      - nexus.agent_name=zelador
+      - nexus.agent_name=caretaker
       - nexus.operator=delphus
       - com.docker.compose.project=nexus-core
-      - com.docker.compose.service=founder-zelador
+      - com.docker.compose.service=founder-caretaker
     ports:
       - "9002:9002"
     env_file:
@@ -54,24 +54,27 @@ services:
     networks:
       nexus-network:
         aliases:
+          - founder-caretaker
+          - caretaker
+          - nexus-caretaker
           - founder-zelador
           - zelador
           - nexus-zelador
 
-  founder-arquiteto:
+  founder-architect:
     build:
       context: ..
       dockerfile: agents/cosmology/arquiteto/Dockerfile
-    container_name: founder-arquiteto
+    container_name: founder-architect
     labels:
       - nexus.kind=agent
       - nexus.domain=core
       - nexus.layer=founders
       - nexus.agent_class=founder
-      - nexus.agent_name=arquiteto
+      - nexus.agent_name=architect
       - nexus.operator=delphus
       - com.docker.compose.project=nexus-core
-      - com.docker.compose.service=founder-arquiteto
+      - com.docker.compose.service=founder-architect
     ports:
       - "8100:8100"
     env_file:
@@ -81,7 +84,7 @@ services:
       - REDIS_HOST=infra-redis
       - OLLAMA_HOST=http://host.docker.internal:11434
       - LITELLM_URL=http://infra-litellm:4000
-      - ZELADOR_URL=http://founder-zelador:9002
+      - ZELADOR_URL=http://founder-caretaker:9002
       - OBSIDIAN_VAULT_PATH=/vault
       - ARQUITETO_PORT=8100
       - WORLD_HTTP_URL=http://visual-world-server:8200
@@ -92,26 +95,29 @@ services:
     networks:
       nexus-network:
         aliases:
+          - founder-architect
+          - architect
+          - nexus-architect
           - founder-arquiteto
           - arquiteto
           - nexus-arquiteto
     depends_on:
-      - founder-zelador
+      - founder-caretaker
 
-  founder-oraculo:
+  founder-oracle:
     build:
       context: ..
       dockerfile: agents/cosmology/oraculo/Dockerfile
-    container_name: founder-oraculo
+    container_name: founder-oracle
     labels:
       - nexus.kind=agent
       - nexus.domain=core
       - nexus.layer=founders
       - nexus.agent_class=founder
-      - nexus.agent_name=oraculo
+      - nexus.agent_name=oracle
       - nexus.operator=delphus
       - com.docker.compose.project=nexus-core
-      - com.docker.compose.service=founder-oraculo
+      - com.docker.compose.service=founder-oracle
     ports:
       - "8101:8101"
     env_file:
@@ -131,6 +137,9 @@ services:
     networks:
       nexus-network:
         aliases:
+          - founder-oracle
+          - oracle
+          - nexus-oracle
           - founder-oraculo
           - oraculo
           - nexus-oraculo
@@ -158,7 +167,7 @@ services:
       - REDIS_HOST=infra-redis
       - OLLAMA_HOST=http://host.docker.internal:11434
       - LITELLM_URL=http://infra-litellm:4000
-      - ARQUITETO_URL=http://founder-arquiteto:8100
+      - ARQUITETO_URL=http://founder-architect:8100
       - OBSIDIAN_VAULT_PATH=/vault
       - DEM_PORT=8114
       - WORLD_HTTP_URL=http://visual-world-server:8200
@@ -172,7 +181,7 @@ services:
           - deus_ex_machina
           - nexus-dem
     depends_on:
-      - founder-oraculo
+      - founder-oracle
 
   genysis-story:
     build:
@@ -211,7 +220,7 @@ services:
           - story
           - nexus-story
     depends_on:
-      - founder-zelador
+      - founder-caretaker
 
   person-researcher:
     build:
@@ -249,7 +258,7 @@ services:
           - researcher
           - nexus-researcher
     depends_on:
-      - founder-zelador
+      - founder-caretaker
 
   avatar-flynn:
     build:
@@ -277,8 +286,8 @@ services:
       - LITELLM_URL=http://infra-litellm:4000
       - OBSIDIAN_VAULT_PATH=/vault
       - FLYNN_PORT=8090
-      - ZELADOR_URL=http://founder-zelador:9002
-      - ARQUITETO_URL=http://founder-arquiteto:8100
+      - ZELADOR_URL=http://founder-caretaker:9002
+      - ARQUITETO_URL=http://founder-architect:8100
       - DEM_URL=http://founder-deus_ex_machina:8114
       - WORLD_HTTP_URL=http://visual-world-server:8200
     volumes:
@@ -295,8 +304,8 @@ services:
           - flynn
           - nexus-flynn
     depends_on:
-      - founder-zelador
-      - founder-arquiteto
+      - founder-caretaker
+      - founder-architect
 
 # ═══════════════════════════════════════════════════════════════
 # VOLUMES — Memória compartilhada dos agentes
