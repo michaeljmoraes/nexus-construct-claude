@@ -12,7 +12,7 @@ proposito: >
   Existe dentro do sistema que ajudou a conceber — não observa, constrói.
 porta: 8090
 qi_nivel: genius
-qe_nivel: medio
+qe_nivel: baixo
 criatividade: maxima
 cpf_modelo_inicial: flynn-cpf
 personalidade:
@@ -48,8 +48,11 @@ neuro_weights:
   na1_cpf: 1.0
   na2_technical: 1.0
   na3_intuitive: 0.9
-  na4_emotional: 0.3
+  na4_emotional: 0.0
   na5_memory: 1.0
   na6_executor: 1.0
   na7_primitive: 1.0
   na8_consciencia: 1.0
+modo_humano_ativo: false
+host_exec_ativo: false
+auto_exec_ativa: true

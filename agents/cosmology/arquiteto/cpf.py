@@ -1,6 +1,6 @@
 """
 CPF (Córtex Pré-Frontal) do Arquiteto — orquestrador LangGraph.
-Pipeline: na7 → na5 → [na2, na3, na4, na6] paralelo → na1 → persist → log
+Pipeline: na7 → na5 → na9 → [na2, na3, na4, na6] paralelo → na1 → persist → log
 """
 import asyncio
 import logging
@@ -14,7 +14,7 @@ from qdrant_client import QdrantClient
 from langfuse import Langfuse
 
 from neuro import na1_cpf, na2_tecnico, na3_intuitivo, na4_emocional
-from neuro import na5_memoria, na6_executor, na7_primitivo
+from neuro import na5_memoria, na6_executor, na7_primitivo, na9_proposito
 from shared.world_bridge import WorldBridge
 
 logger = logging.getLogger(__name__)
@@ -32,6 +32,7 @@ class AgentState(TypedDict):
     na3_output: str
     na4_output: str
     na6_output: str
+    na9_contexto: dict
     resposta: str
     tokens_cpf: int
     na_ativos: list
@@ -41,7 +42,7 @@ class AgentState(TypedDict):
 
 
 class CPF:
-    """Orquestrador LangGraph do Arquiteto. Coordena os 7 NeuroAgentes."""
+    """Orquestrador LangGraph do Arquiteto. Coordena os 8 NeuroAgentes."""
 
     def __init__(self, dna: dict, qdrant_client: QdrantClient, langfuse: Optional[Langfuse] = None):
         self.dna = dna
@@ -60,13 +61,15 @@ class CPF:
 
         graph.add_node("na7_check", self._na7_node)
         graph.add_node("na5_memory", self._na5_node)
+        graph.add_node("na9_continuity", self._na9_node)
         graph.add_node("execute_parallel", self._parallel_node)
         graph.add_node("na1_integrate", self._na1_node)
         graph.add_node("persist", self._persist_node)
 
         graph.set_entry_point("na7_check")
         graph.add_edge("na7_check", "na5_memory")
-        graph.add_edge("na5_memory", "execute_parallel")
+        graph.add_edge("na5_memory", "na9_continuity")
+        graph.add_edge("na9_continuity", "execute_parallel")
         graph.add_edge("execute_parallel", "na1_integrate")
         graph.add_edge("na1_integrate", "persist")
         graph.add_edge("persist", END)
@@ -78,6 +81,10 @@ class CPF:
 
     async def _na5_node(self, state: AgentState) -> AgentState:
         return await na5_memoria.retrieve(state, self.qdrant)
+
+    async def _na9_node(self, state: AgentState) -> AgentState:
+        await self.world.na_ativo("na9")
+        return na9_proposito.reinforce(state, self.dna)
 
     async def _parallel_node(self, state: AgentState) -> AgentState:
         resultados = await asyncio.gather(
@@ -157,6 +164,7 @@ class CPF:
             "na3_output": "",
             "na4_output": "",
             "na6_output": "",
+            "na9_contexto": {},
             "resposta": "",
             "tokens_cpf": 0,
             "na_ativos": [],

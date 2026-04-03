@@ -1,12 +1,12 @@
 """
-NeuroGenerator — Arquiteto's core: generates 7 NeuroAgent files from dna.yaml.
+NeuroGenerator — Arquiteto's core: generates 8 NeuroAgent files from dna.yaml.
 Called by POST /criar-agente. Creates the full agent codebase.
 """
 import logging
 from pathlib import Path
 from typing import Optional
 
-import jinja2
+import jinja2  # type: ignore[import-not-found]
 import yaml
 
 logger = logging.getLogger(__name__)
@@ -31,12 +31,13 @@ NA_TEMPLATES = {
     "na5_memoria":    "na5_memoria.py.jinja2",
     "na6_executor":   "na6_executor.py.jinja2",
     "na7_primitivo":  "na7_primitivo.py.jinja2",
+    "na9_proposito":  "na9_proposito.py.jinja2",
 }
 
 
 class NeuroGenerator:
     """
-    Generates the 7 NeuroAgent files for a new agent from its dna.yaml.
+    Generates the 8 NeuroAgent files for a new agent from its dna.yaml.
     Called by the Arquiteto's POST /criar-agente endpoint.
     """
 
@@ -58,6 +59,7 @@ class NeuroGenerator:
             "na5": None,   # embedding, not generation
             "na6": "phi3-local",
             "na7": None,   # rules-only, no LLM
+            "na9": None,   # continuity-only, no LLM
         }
         return mapa.get(na_id)
 
@@ -72,12 +74,13 @@ class NeuroGenerator:
             "na5": "na5_memory",
             "na6": "na6_executor",
             "na7": "na7_primitive",
+            "na9": "na9_purpose",
         }
         return weights.get(key_map.get(na_id, na_id), 0.5)
 
     async def generate(self, agent_name: str, dna: dict) -> list[str]:
         """
-        Generates all 7 NA files for a new agent.
+        Generates all 8 NA files for a new agent.
         Returns list of created file paths.
         """
         # Determine base path: agents/ or agents/cosmology/ based on tipo
@@ -237,7 +240,7 @@ class NeuroGenerator:
 
     async def generate_all(self, agent_name: str, dna: dict) -> dict:
         """
-        Full agent generation: DNA + 7 NAs + api.py + requirements.txt + Dockerfile.
+        Full agent generation: DNA + 8 NAs + api.py + requirements.txt + Dockerfile.
         Returns dict with all created file paths.
         """
         logger.info(f"[NeuroGen] Iniciando geração completa do agente: {agent_name}")

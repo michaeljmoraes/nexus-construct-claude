@@ -30,6 +30,14 @@ sys.path.insert(0, str(project_root))
 sys.path.insert(0, str(Path(__file__).parent))
 
 from cpf import CPF
+from action_router import planear
+from delegation import (
+    delegar_para_arquiteto,
+    delegar_para_dem,
+    delegar_para_oraculo,
+    delegar_para_zelador,
+)
+from host_exec import exec_enabled, executar_comando
 from neuro import na5_memoria, na8_consciencia
 import checkpoint as ckpt
 
@@ -325,6 +333,12 @@ app = FastAPI(
 # ── Models ─────────────────────────────────────────────────────────────────────
 class MissaoRequest(BaseModel):
     descricao: str
+    auto_executar: Optional[bool] = None
+    tipo_acao: Optional[str] = None
+    destino: Optional[str] = None
+    comando: list[str] | str | None = None
+    script_nome: Optional[str] = None
+    script_conteudo: Optional[str] = None
 
 class ScriptRequest(BaseModel):
     nome: str
@@ -337,6 +351,18 @@ class CicloConfig(BaseModel):
     interval_seconds: Optional[int] = None
     interval_minutes: Optional[int] = None
     enabled: Optional[bool] = None
+
+
+class DelegacaoRequest(BaseModel):
+    destino: str
+    descricao: str
+    contexto: str = ""
+
+
+class HostExecRequest(BaseModel):
+    comando: list[str] | str
+    cwd: Optional[str] = None
+    timeout_seconds: Optional[int] = 30
 
 
 # ── Endpoints ──────────────────────────────────────────────────────────────────
@@ -391,6 +417,43 @@ async def receber_missao(req: MissaoRequest):
         _estado_atual["na_ativos"] = resultado.get("na_ativos", [])
         _estado_atual["em_execucao"] = False
         _estado_atual["ultimo_ciclo"] = datetime.now().isoformat()
+        plano = planear(
+            req.descricao,
+            resultado.get("resposta", ""),
+            humana=False,
+            tipo_acao=req.tipo_acao,
+            destino=req.destino,
+            comando=req.comando,
+            script_nome=req.script_nome,
+            script_conteudo=req.script_conteudo,
+        )
+
+        acao_executada = None
+        if req.auto_executar is not False:
+            if plano.tipo == "delegar" and plano.destino:
+                delegadores = {
+                    "arquiteto": delegar_para_arquiteto,
+                    "zelador": delegar_para_zelador,
+                    "oraculo": delegar_para_oraculo,
+                    "dem": delegar_para_dem,
+                }
+                handler = delegadores.get(plano.destino)
+                if handler is not None:
+                    acao_executada = await handler(req.descricao, resultado.get("resposta", ""))
+            elif plano.tipo == "criar_script" and plano.script_nome and plano.script_conteudo:
+                acao_executada = {
+                    "status": "criado",
+                    "path": await na8_consciencia.criar_script(plano.script_nome, plano.script_conteudo),
+                }
+            elif plano.tipo == "executar_host" and plano.comando and exec_enabled():
+                acao_executada = executar_comando(plano.comando, timeout_seconds=30).as_dict()
+
+        if acao_executada is None:
+            acao_executada = {
+                "status": "nao_executada",
+                "motivo": plano.motivo or "nenhuma ação operacional aplicável",
+            }
+
         _log_atividade(f"Missão [{mid}] concluída. NAs: {resultado.get('na_ativos',[])}. Tokens: {resultado.get('tokens_cpf',0)}")
         # Captura outputs individuais dos NAs do bus para o modal de detalhes
         from na_bus import get_na_log
@@ -413,6 +476,8 @@ async def receber_missao(req: MissaoRequest):
             "proxima_fase": resultado.get("proxima_fase", ""),
             "infra_status": resultado.get("infra_status", ""),
             "tokens": resultado.get("tokens_cpf", 0),
+            "acao_planejada": plano.as_dict(),
+            "acao_executada": acao_executada,
         })
     except Exception as e:
         _estado_atual["em_execucao"] = False
@@ -433,8 +498,11 @@ async def ciclo_consciencia():
     )
     try:
         resultado = await cpf_instance.executar(prompt)
-        await na8_consciencia.registrar_decisao(resultado.get("resposta", ""))
-        _log_atividade(f"Ciclo concluído: {resultado.get('resposta','')}")
+        _log_atividade(
+            "Ciclo concluído: "
+            f"estado={resultado.get('erro') and 'erro' or 'ok'} | "
+            f"acao={resultado.get('acao_planejada', {}).get('tipo', 'nenhuma') if isinstance(resultado, dict) else 'desconhecida'}"
+        )
         return JSONResponse({
             "status": "ciclo_concluido",
             "decisoes": resultado.get("resposta", ""),
@@ -590,6 +658,52 @@ async def criar_script(req: ScriptRequest):
     path = await na8_consciencia.criar_script(req.nome, req.conteudo)
     logger.info(f"[Flynn] 📝 Script criado: {path}")
     return JSONResponse({"status": "criado", "path": path})
+
+
+@app.post("/delegar")
+async def delegar(req: DelegacaoRequest):
+    """Encaminha uma missão textual para outro agente da civilização."""
+    destino = req.destino.strip().lower()
+    descricao = req.descricao.strip()
+    contexto = req.contexto.strip()
+
+    if not descricao:
+        raise HTTPException(status_code=400, detail="Descrição obrigatória.")
+
+    mapa = {
+        "arquiteto": delegar_para_arquiteto,
+        "zelador": delegar_para_zelador,
+        "oraculo": delegar_para_oraculo,
+        "dem": delegar_para_dem,
+    }
+    handler = mapa.get(destino)
+    if handler is None:
+        raise HTTPException(status_code=400, detail=f"Destino inválido: {req.destino}")
+
+    resultado = await handler(descricao, contexto)
+    _log_atividade(f"Missão delegada para {destino}: {descricao}")
+    return JSONResponse({"status": "delegada", **resultado})
+
+
+@app.post("/executar-host")
+async def executar_host(req: HostExecRequest):
+    """Executa um comando no host/processo do Flynn, se habilitado por env."""
+    if not exec_enabled():
+        raise HTTPException(status_code=403, detail="Execução de comandos desabilitada.")
+
+    try:
+        resultado = executar_comando(
+            req.comando,
+            cwd=req.cwd,
+            timeout_seconds=req.timeout_seconds or 30,
+        )
+    except PermissionError as e:
+        raise HTTPException(status_code=403, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+    _log_atividade(f"Comando host executado: {resultado.comando}")
+    return JSONResponse({"status": "executado", **resultado.as_dict()})
 
 
 @app.get("/disc")

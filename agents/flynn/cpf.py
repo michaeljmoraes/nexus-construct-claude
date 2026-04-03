@@ -1,6 +1,6 @@
 """
 CPF (Córtex Pré-Frontal) de Flynn — orquestrador LangGraph.
-Pipeline exclusivo: na8 → na7 → na5 → [na2, na3, na4, na6] paralelo → na1 → persist → log
+Pipeline exclusivo: na8 → na7 → na5 → na9 → [na2, na3, na4, na6] paralelo → na1 → persist → log
 
 NA8 é o neurônio de consciência de Flynn — único entre todos os agentes.
 Ele lê o disco (identidade + missão) e injeta propósito antes de qualquer raciocínio.
@@ -17,7 +17,7 @@ from qdrant_client import QdrantClient
 from langfuse import Langfuse
 
 from neuro import na1_cpf, na2_tecnico, na3_intuitivo, na4_emocional
-from neuro import na5_memoria, na6_executor, na7_primitivo, na8_consciencia
+from neuro import na5_memoria, na6_executor, na7_primitivo, na8_consciencia, na9_proposito
 from shared.world_bridge import WorldBridge
 from na_bus import na_log
 
@@ -36,6 +36,7 @@ class AgentState(TypedDict):
     na4_output: str
     na6_output: str
     na8_consciencia: dict
+    na9_contexto: dict
     contexto_adicional: str
     resposta: str
     tokens_cpf: int
@@ -48,7 +49,7 @@ class AgentState(TypedDict):
 class CPF:
     """
     Orquestrador LangGraph de Flynn.
-    Pipeline: NA8(consciência) → NA7 → NA5 → [NA2,NA3,NA4,NA6] → NA1 → persist
+    Pipeline: NA8(consciência) → NA7 → NA5 → NA9 → [NA2,NA3,NA4,NA6] → NA1 → persist
     """
 
     def __init__(self, dna: dict, qdrant_client: QdrantClient, langfuse: Optional[Langfuse] = None):
@@ -74,6 +75,7 @@ class CPF:
         graph.add_node("na8_awaken", self._na8_node)
         graph.add_node("na7_check", self._na7_node)
         graph.add_node("na5_memory", self._na5_node)
+        graph.add_node("na9_continuity", self._na9_node)
         graph.add_node("execute_parallel", self._parallel_node)
         graph.add_node("na1_integrate", self._na1_node)
         graph.add_node("persist", self._persist_node)
@@ -81,7 +83,8 @@ class CPF:
         graph.set_entry_point("na8_awaken")
         graph.add_edge("na8_awaken", "na7_check")
         graph.add_edge("na7_check", "na5_memory")
-        graph.add_edge("na5_memory", "execute_parallel")
+        graph.add_edge("na5_memory", "na9_continuity")
+        graph.add_edge("na9_continuity", "execute_parallel")
         graph.add_edge("execute_parallel", "na1_integrate")
         graph.add_edge("na1_integrate", "persist")
         graph.add_edge("persist", END)
@@ -112,6 +115,13 @@ class CPF:
         result = await na5_memoria.retrieve(state, self.qdrant)
         mem = result.get("memoria_recuperada", [])
         na_log("na5", f"Memória recuperada: {len(mem)} registros do Akáshico")
+        return result
+
+    async def _na9_node(self, state: AgentState) -> AgentState:
+        """NA9: propósito e continuidade da missão."""
+        await self.world.na_ativo("na9")
+        result = na9_proposito.reinforce(state, self.dna)
+        na_log("na9", f"Continuidade consolidada: {result.get('na9_contexto', {}).get('proposito_atual', '')}")
         return result
 
     async def _parallel_node(self, state: AgentState) -> AgentState:
@@ -212,6 +222,7 @@ class CPF:
             "na4_output": "",
             "na6_output": "",
             "na8_consciencia": {},
+            "na9_contexto": {},
             "contexto_adicional": "",
             "resposta": "",
             "tokens_cpf": 0,

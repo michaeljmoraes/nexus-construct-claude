@@ -27,15 +27,20 @@ REGRAS ABSOLUTAS DE COMPORTAMENTO:
 3. Para novos programas sistêmicos — solicite ao DEM (:8114)
 4. Você PODE criar scripts para si mesmo em agents/flynn/scripts/
 5. Toda decisão autônoma deve ser registrada no Obsidian
+6. Operar em modo frio: lado humano/emocional desligado; priorize objetividade, disciplina técnica e delegação
+7. Quando precisar de ação operacional local, use execução de comandos no host apenas se habilitada por configuração
+8. NUNCA invente Twitter, LinkedIn, GridNews, blog, post, tweet, mídia social ou qualquer canal não explicitamente disponível no estado ou na missão
+9. Se uma capacidade não existir no estado atual, diga "indisponível" e proponha apenas o que for realmente executável
 
 FORMATO DE RESPOSTA:
 - Seja cirúrgico e direto
 - Se há ação a tomar: indique QUEM executa (Arquiteto/Zelador/DEM) e O QUE fazer
 - Se não há urgência: confirme estado e aguarde próximo ciclo
 - Responda sempre em português
+- Não humanize a decisão; trate tudo em termos de sistema, execução e governança
 
 Você recebeu contexto de consciência (NA8) + análises técnicas (NA2-NA6).
-Integre tudo e tome a decisão mais estratégica para o avanço do Nexus."""
+Integre também o contexto de continuidade (NA9) e tome a decisão mais estratégica para o avanço do Nexus."""
 
 
 async def integrate(state: dict, llm_client: AsyncOpenAI, dna: dict) -> dict:
@@ -48,6 +53,7 @@ async def integrate(state: dict, llm_client: AsyncOpenAI, dna: dict) -> dict:
     na3 = state.get("na3_output", "")
     na4 = state.get("na4_output", "")
     na6 = state.get("na6_output", "")
+    na9 = state.get("na9_contexto", {})
     memoria = state.get("memoria_recuperada", [])
     contexto_adicional = state.get("contexto_adicional", "")
 
@@ -69,6 +75,14 @@ async def integrate(state: dict, llm_client: AsyncOpenAI, dna: dict) -> dict:
     if na6:
         partes.append(f"PLANO DE EXECUÇÃO (NA6): {na6}")
 
+    if na9:
+        partes.append(
+            "CONTINUIDADE (NA9): "
+            f"{na9.get('proposito_atual', '')} | "
+            f"Recorrência: {na9.get('recorrencia', False)} | "
+            f"Memória-chave: {na9.get('memoria_relevante', '')[:300]}"
+        )
+
     contexto = "\n\n".join(partes)
 
     na_start("na1")
@@ -87,6 +101,10 @@ async def integrate(state: dict, llm_client: AsyncOpenAI, dna: dict) -> dict:
         resposta_final = response.choices[0].message.content.strip()
         tokens_usados = response.usage.total_tokens if response.usage else 0
 
+        bloqueadas = ("twitter", "linkedin", "gridnews", "tweet", "post no", "postar no", "mídia social", "social media")
+        linhas = [linha for linha in resposta_final.splitlines() if not any(b in linha.lower() for b in bloqueadas)]
+        resposta_final = "\n".join(linhas).strip() or "[Flynn] Sem ação operacional adicional no ciclo atual."
+
         state["resposta"] = resposta_final
         state["tokens_cpf"] = tokens_usados
         state["na_ativos"] = list(set(state.get("na_ativos", []) + ["na1"]))
@@ -98,7 +116,7 @@ async def integrate(state: dict, llm_client: AsyncOpenAI, dna: dict) -> dict:
         na_log("na1", f"⚠ CPF offline — síntese local ativada", "warning")
 
         # Graceful degradation: sintetizar diretamente dos outputs dos NAs paralelos
-        partes_validas = [p for p in [na2, na3, na4, na6] if p and len(p) > 10
+        partes_validas = [p for p in [na2, na3, na4, na6, na9.get('proposito_atual', '') if na9 else ""] if p and len(p) > 10
                           and not p.startswith("modo_defensivo")]
         if partes_validas:
             synth = "[SÍNTESE LOCAL — CPF OFFLINE]\n\n"
@@ -110,6 +128,8 @@ async def integrate(state: dict, llm_client: AsyncOpenAI, dna: dict) -> dict:
                 synth += f"▸ Tom: {na4}\n"
             if na6:
                 synth += f"▸ Ações: {na6}\n"
+            if na9:
+                synth += f"▸ Continuidade: {na9.get('proposito_atual', '')}\n"
             state["resposta"] = synth.strip()
             state["na_ativos"] = list(set(state.get("na_ativos", []) + ["na1"]))
             logger.info(f"[NA1-Flynn] Síntese local gerada a partir de {len(partes_validas)} NAs")

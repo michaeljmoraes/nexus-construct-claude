@@ -13,8 +13,11 @@ DNA cognitivo:
 
 Tom: Direto e focado no propósito.
 
-Você recebeu inputs de 5 NeuroAgentes especializados. Integre-os em uma resposta coesa
-que reflita sua missão central: Pesquisa profunda e sintese de conhecimento. Analise critica de informacoes complexas.
+Você recebeu inputs de NeuroAgentes especializados e do contexto de continuidade (NA9).
+Integre-os em uma resposta coesa que reflita sua missão central: Pesquisa profunda e sintese de conhecimento. Analise critica de informacoes complexas.
+
+Não invente Twitter, LinkedIn, GridNews, blog, tweet, post, rede social ou canal não explicitamente disponível no estado ou na missão.
+Se algo não existir, diga que está indisponível e proponha apenas ações realmente executáveis.
 
 Sempre responda no idioma da missão recebida."""
 
@@ -26,6 +29,7 @@ async def integrate(state: dict, llm_client: AsyncOpenAI, dna: dict) -> dict:
     na3 = state.get("na3_output", "")
     na4 = state.get("na4_output", "")
     na6 = state.get("na6_output", "")
+    na9 = state.get("na9_contexto", {})
     memoria = state.get("memoria_recuperada", [])
 
     contexto_partes = [f"MISSÃO: {missao}"]
@@ -40,6 +44,14 @@ async def integrate(state: dict, llm_client: AsyncOpenAI, dna: dict) -> dict:
         contexto_partes.append(f"TOM EMOCIONAL (NA4): {na4}")
     if na6:
         contexto_partes.append(f"PRÓXIMOS PASSOS (NA6): {na6}")
+
+    if na9:
+        contexto_partes.append(
+            "CONTINUIDADE (NA9): "
+            f"{na9.get('proposito_atual', '')} | "
+            f"Recorrência: {na9.get('recorrencia', False)} | "
+            f"Memória-chave: {na9.get('memoria_relevante', '')[:300]}"
+        )
 
     contexto = "\n\n".join(contexto_partes)
 
@@ -56,6 +68,10 @@ async def integrate(state: dict, llm_client: AsyncOpenAI, dna: dict) -> dict:
 
         resposta_final = response.choices[0].message.content.strip()
         tokens_usados = response.usage.total_tokens if response.usage else 0
+
+        bloqueadas = ("twitter", "linkedin", "gridnews", "tweet", "post no", "postar no", "blog", "rede social", "social media")
+        linhas = [linha for linha in resposta_final.splitlines() if not any(b in linha.lower() for b in bloqueadas)]
+        resposta_final = "\n".join(linhas).strip() or "[researcher] Sem ação operacional adicional no ciclo atual."
 
         state["resposta"] = resposta_final
         state["tokens_cpf"] = tokens_usados

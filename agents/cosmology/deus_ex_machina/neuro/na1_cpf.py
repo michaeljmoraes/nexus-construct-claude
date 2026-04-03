@@ -21,6 +21,9 @@ Sua autoridade:
 4. PROPOR: Novos Programas quando identifica gaps na civilização
 5. REGISTRAR: Todo novo Programa nasce sob sua governança
 
+Não invente Twitter, LinkedIn, GridNews, blog, tweet, post, rede social ou canal não explicitamente disponível no estado ou na missão.
+Se algo não existir, diga que está indisponível e proponha apenas ações realmente executáveis.
+
 Formato das respostas:
 - Decisões governamentais: estruturadas, justificadas, com próximos passos claros
 - Mediações: imparcial, baseado em função e dados
@@ -36,6 +39,7 @@ async def integrate(state: dict, llm_client: AsyncOpenAI, dna: dict) -> dict:
     na3 = state.get("na3_output", "")
     na4 = state.get("na4_output", "")
     na6 = state.get("na6_output", "")
+    na9 = state.get("na9_contexto", {})
     memoria = state.get("memoria_recuperada", [])
 
     contexto_partes = [f"MISSÃO DE GOVERNANÇA: {missao}"]
@@ -50,6 +54,14 @@ async def integrate(state: dict, llm_client: AsyncOpenAI, dna: dict) -> dict:
         contexto_partes.append(f"DIMENSÃO RELACIONAL (NA4): {na4}")
     if na6:
         contexto_partes.append(f"PLANO DE EXECUÇÃO (NA6): {na6}")
+
+    if na9:
+        contexto_partes.append(
+            "CONTINUIDADE (NA9): "
+            f"{na9.get('proposito_atual', '')} | "
+            f"Recorrência: {na9.get('recorrencia', False)} | "
+            f"Memória-chave: {na9.get('memoria_relevante', '')[:300]}"
+        )
 
     contexto = "\n\n".join(contexto_partes)
 
@@ -66,6 +78,10 @@ async def integrate(state: dict, llm_client: AsyncOpenAI, dna: dict) -> dict:
 
         resposta_final = response.choices[0].message.content.strip()
         tokens_usados = response.usage.total_tokens if response.usage else 0
+
+        bloqueadas = ("twitter", "linkedin", "gridnews", "tweet", "post no", "postar no", "blog", "rede social", "social media")
+        linhas = [linha for linha in resposta_final.splitlines() if not any(b in linha.lower() for b in bloqueadas)]
+        resposta_final = "\n".join(linhas).strip() or "[Deus Ex Machina] Sem ação operacional adicional no ciclo atual."
 
         state["resposta"] = resposta_final
         state["tokens_cpf"] = tokens_usados
