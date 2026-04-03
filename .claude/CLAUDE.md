@@ -35,6 +35,7 @@ monitora evolução.
 - A stack atual do workspace usa Python 3.12; trate “3.11+” como compatibilidade mínima, não como downgrade obrigatório.
 - Se/quando `smolagents` for adotado, mantenha `NA2`–`NA7` como unidades isoladas de capacidade; não reescreva o fluxo inteiro sem necessidade comprovada.
 - Evite “corrigir” automaticamente estratégias de provider/key switching já existentes.
+- Segredos e chaves de provider devem viver em `.env` ou variáveis de ambiente; nunca em fallback literal dentro de arquivos Python.
 
 ---
 

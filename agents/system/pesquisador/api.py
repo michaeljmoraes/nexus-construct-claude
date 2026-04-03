@@ -22,7 +22,7 @@ config = yaml.safe_load(CONFIG_PATH.read_text())
 app = FastAPI(title="Pesquisador", description=config["proposito"], version="1.0.0")
 
 LITELLM_URL = os.getenv("LITELLM_URL", "http://litellm:4000")
-LITELLM_KEY = os.getenv("LITELLM_MASTER_KEY", "nexus_PrFowUHGxClg9IqespXKEJB7zihvtcAn")
+LITELLM_KEY = os.getenv("LITELLM_MASTER_KEY", "")
 QDRANT_HOST = os.getenv("QDRANT_HOST", "http://qdrant:6333")
 
 llm = AsyncOpenAI(base_url=f"{LITELLM_URL}/v1", api_key=LITELLM_KEY)

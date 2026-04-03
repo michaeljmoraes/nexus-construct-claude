@@ -11,6 +11,7 @@ Você está no projeto **Nexus Construct** (civilização de agentes IA). Seu pa
 - Em Python, use `async/await` para I/O de rede e disco, type hints, `logging`, `pathlib.Path` e docstrings objetivas.
 - Em JS/TS, use JSDoc e nomes explícitos.
 - Não assuma bibliotecas ausentes como instaladas; o workspace é a fonte da verdade.
+- Segredos, tokens e chaves de provider devem ficar em `.env`/variáveis de ambiente; não deixe valores literais em Python, YAML ou JSON de código.
 - Se a tarefa envolver volume alto de dados, gere uma ferramenta local em `scripts/temp_tools/` e resuma o resultado.
 - Registre ferramentas geradas ou reutilizadas em `infra/toolbox.md` para reuso posterior.
 

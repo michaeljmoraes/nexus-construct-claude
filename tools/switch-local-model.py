@@ -5,6 +5,7 @@ Modos: Anthropic Console, Blackbox.ai, OpenRouter, Ollama local.
 """
 
 import json
+import os
 import re
 import subprocess
 import sys
@@ -14,7 +15,24 @@ from pathlib import Path
 LITELLM_CONFIG  = Path(r"C:\dev\ai-projects\nexus-construct\config\litellm_config.yaml")
 CLAUDE_SETTINGS = Path.home() / ".claude" / "settings.json"
 
-LITELLM_MASTER_KEY = "nexus_PrFowUHGxClg9IqespXKEJB7zihvtcAn"
+def _load_env_file(path: Path) -> None:
+    """Carrega um arquivo .env simples sem sobrescrever variáveis já definidas."""
+    if not path.exists():
+        return
+
+    for raw_line in path.read_text(encoding="utf-8").splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+
+        key, value = line.split("=", 1)
+        os.environ.setdefault(key.strip(), value.strip())
+
+
+_load_env_file(Path(__file__).resolve().parents[1] / ".env")
+_load_env_file(Path.cwd() / ".env")
+
+LITELLM_MASTER_KEY = os.getenv("LITELLM_MASTER_KEY", "")
 LITELLM_URL        = "http://localhost:4000"
 ANTHROPIC_URL      = "https://api.anthropic.com"
 

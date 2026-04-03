@@ -16,7 +16,7 @@ PROVIDERS = {
     "bb-claude": {
         "name": "🚀 Blackbox AI - Claude Sonnet 4.5",
         "base_url": "https://api.blackbox.ai",
-        "auth_token": "sk-ZC6cIgd3e1mLNZ76vC2yEA",
+        "auth_token_env": "BLACKBOX_API_KEY",
         "model": "blackboxai/anthropic/claude-sonnet-4.5",
         "cost": "Gratuito",
         "performance": "Alta"
@@ -24,7 +24,7 @@ PROVIDERS = {
     "bb-free": {
         "name": "💎 Blackbox AI - DeepSeek Chat Free",
         "base_url": "https://api.blackbox.ai",
-        "auth_token": "sk-ZC6cIgd3e1mLNZ76vC2yEA",
+        "auth_token_env": "BLACKBOX_API_KEY",
         "model": "blackboxai/deepseek/deepseek-chat:free",
         "cost": "Gratuito e ilimitado",
         "performance": "Boa"
@@ -40,7 +40,7 @@ PROVIDERS = {
     "openrouter-claude": {
         "name": "🔧 OpenRouter - Claude 3.5 Sonnet",
         "base_url": "https://openrouter.ai/api/v1",
-        "auth_token": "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",
+        "auth_token_env": "OPENROUTER_API_KEY",
         "model": "anthropic/claude-3.5-sonnet",
         "cost": "Variável",
         "performance": "Alta"
@@ -48,7 +48,7 @@ PROVIDERS = {
     "openrouter-gpt4": {
         "name": "🔧 OpenRouter - GPT-4 Turbo",
         "base_url": "https://openrouter.ai/api/v1",
-        "auth_token": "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",
+        "auth_token_env": "OPENROUTER_API_KEY",
         "model": "openai/gpt-4-turbo",
         "cost": "Variável",
         "performance": "Alta"
@@ -136,8 +136,11 @@ class ProviderManager:
         os.environ['ANTHROPIC_BASE_URL'] = provider['base_url']
         os.environ['ANTHROPIC_MODEL'] = provider['model']
         
-        if provider['auth_token']:
-            os.environ['ANTHROPIC_AUTH_TOKEN'] = provider['auth_token']
+        auth_token_env = provider.get('auth_token_env')
+        auth_token = os.getenv(auth_token_env, '') if auth_token_env else ''
+
+        if auth_token:
+            os.environ['ANTHROPIC_AUTH_TOKEN'] = auth_token
         
         print(f"\n✅ Provedor configurado: {provider['name']}")
         print(f"   Base URL: {provider['base_url']}")
@@ -151,8 +154,8 @@ class ProviderManager:
                 'ANTHROPIC_BASE_URL': provider['base_url'],
                 'ANTHROPIC_MODEL': provider['model']
             }
-            if provider['auth_token']:
-                updates['ANTHROPIC_AUTH_TOKEN'] = provider['auth_token']
+            if auth_token:
+                updates['ANTHROPIC_AUTH_TOKEN'] = auth_token
             
             self.update_env(updates)
             print(f"   💾 Salvo em: {self.env_path}")
