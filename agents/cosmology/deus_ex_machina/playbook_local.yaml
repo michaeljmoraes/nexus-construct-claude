@@ -1,0 +1,26 @@
+version: "1.0"
+rotinas:
+  deterministica:
+    keywords:
+      - status
+      - health
+      - programa
+      - programas
+      - governanca
+      - governança
+      - auditoria
+    pipeline: fast-path
+  cognitiva:
+    keywords:
+      - mediar
+      - conflito
+      - estrategia
+      - estratégia
+      - propor
+      - avaliar
+      - relatorio
+      - relatório
+    pipeline: cpf-completo
+  ambigua:
+    keywords: []
+    pipeline: cpf-completo

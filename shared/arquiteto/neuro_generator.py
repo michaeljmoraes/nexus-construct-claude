@@ -49,6 +49,138 @@ class NeuroGenerator:
             lstrip_blocks=True,
         )
 
+    def _agent_dir(self, agent_name: str, dna: dict) -> Path:
+        """Resolve the output directory for a generated agent."""
+
+        tipo = str(dna.get("tipo", "pessoa")).strip().lower()
+        if tipo == "cosmologia":
+            return Path("agents/cosmology") / agent_name
+        if tipo == "programa":
+            return Path("agents/programas") / agent_name
+        return Path("agents") / agent_name
+
+    def _disc_classification(self, dna: dict) -> tuple[str, str, str]:
+        """Return the canonical class, domain and governor for the purpose disc."""
+
+        tipo = str(dna.get("tipo", "pessoa")).strip().lower()
+        class_map = {
+            "pessoa": "person",
+            "programa": "program",
+            "cosmologia": "founder",
+        }
+        domain_map = {
+            "pessoa": "world",
+            "programa": "system",
+            "cosmologia": "cosmology",
+        }
+        governor_map = {
+            "pessoa": "arquiteto",
+            "programa": "deus_ex_machina",
+            "cosmologia": "delphus",
+        }
+        return (
+            class_map.get(tipo, "person"),
+            domain_map.get(tipo, "world"),
+            governor_map.get(tipo, "arquiteto"),
+        )
+
+    def _build_disc(self, agent_name: str, dna: dict) -> dict:
+        """Build the purpose disc for a generated agent."""
+
+        agent_class, domain, governed_by = self._disc_classification(dna)
+        porta = int(dna.get("porta", 8200))
+        proposito = str(dna.get("proposito", "Agente da civilização Nexus Construct")).strip()
+        personalidade = dna.get("personalidade", {}) if isinstance(dna.get("personalidade", {}), dict) else {}
+        iniciativa = str(
+            dna.get(
+                "iniciativa",
+                f"Tomar iniciativa para cumprir o propósito: {proposito}" if proposito else "Tomar iniciativa guiada pelo propósito",
+            )
+        ).strip()
+        base_actions = {
+            "person": ["health", "missao", "sinapse", "observacao"],
+            "program": ["health", "metricas", "avaliar", "registrar"],
+            "founder": ["health", "missao", "delegar", "criar-agente", "validar-proposito"],
+        }
+        base_goals = {
+            "person": ["respond to mission", "grow within role", "protect purpose"],
+            "program": ["measure outcome", "support system", "report state"],
+            "founder": ["materialize agents", "preserve alignment", "guide civilization"],
+        }
+
+        return {
+            "schema_version": "1.0",
+            "agent": {
+                "name": agent_name,
+                "class": agent_class,
+                "domain": domain,
+            },
+            "identity": {
+                "archetype": personalidade.get("archetype", proposito),
+                "role": personalidade.get("role", proposito),
+                "operational_signature": f"{agent_class}-{agent_name}:{porta}",
+            },
+            "purpose": {
+                "base": proposito,
+                "current_focus": proposito,
+                "initiative": iniciativa,
+                "limits": [
+                    "no hidden side effects",
+                    "respect explicit API contract",
+                    "preserve agent class and domain",
+                ],
+                "initiative_triggers": base_goals.get(agent_class, ["preserve purpose", "respond to mission"]),
+            },
+            "governance": {
+                "official_operator": "delphus",
+                "governed_by": governed_by,
+                "active_policies": [
+                    "purpose-first",
+                    "initiative-within-limits",
+                    "vault-first",
+                ],
+            },
+            "capabilities": {
+                "accepted_inputs": ["http-json"],
+                "expected_outputs": ["json"],
+                "allowed_actions": base_actions.get(agent_class, ["health", "missao"]),
+                "forbidden_actions": [
+                    "banking",
+                    "financial transactions",
+                    "filesystem outside vault",
+                ],
+            },
+            "continuity": {
+                "state": "active",
+                "recurrences": 0,
+                "next_review": "startup",
+            },
+            "observability": {
+                "last_cycle": None,
+                "health": "unknown",
+                "alerts": [],
+            },
+            "runtime": {
+                "name": agent_name,
+                "type": f"agent_{agent_class}",
+                "port": porta,
+                "model": str(dna.get("cpf_modelo_inicial", "mistral-local")),
+                "restart": "always",
+            },
+        }
+
+    async def generate_disc(self, agent_name: str, dna: dict) -> str:
+        """Generate the purpose disc for a new agent."""
+
+        agent_dir = self._agent_dir(agent_name, dna)
+        agent_dir.mkdir(parents=True, exist_ok=True)
+
+        disc_file = agent_dir / "disc.yaml"
+        disc = self._build_disc(agent_name, dna)
+        disc_file.write_text(yaml.safe_dump(disc, allow_unicode=True, sort_keys=False), encoding="utf-8")
+        logger.info(f"[NeuroGen] disc.yaml criado: {disc_file}")
+        return str(disc_file)
+
     def modelo_para_na(self, na_id: str, dna: dict) -> Optional[str]:
         """Returns the LLM model for a given NA based on DNA config."""
         mapa = {
@@ -84,13 +216,7 @@ class NeuroGenerator:
         Returns list of created file paths.
         """
         # Determine base path: agents/ or agents/cosmology/ based on tipo
-        tipo = dna.get("tipo", "pessoa")
-        if tipo == "cosmologia":
-            agent_dir = Path("agents/cosmology") / agent_name
-        elif tipo == "programa":
-            agent_dir = Path("agents/programas") / agent_name
-        else:
-            agent_dir = Path("agents") / agent_name
+        agent_dir = self._agent_dir(agent_name, dna)
 
         neuro_dir = agent_dir / "neuro"
         neuro_dir.mkdir(parents=True, exist_ok=True)
@@ -135,13 +261,7 @@ class NeuroGenerator:
 
     async def generate_api(self, agent_name: str, dna: dict) -> str:
         """Generates the api.py for a new agent."""
-        tipo = dna.get("tipo", "pessoa")
-        if tipo == "cosmologia":
-            agent_dir = Path("agents/cosmology") / agent_name
-        elif tipo == "programa":
-            agent_dir = Path("agents/programas") / agent_name
-        else:
-            agent_dir = Path("agents") / agent_name
+        agent_dir = self._agent_dir(agent_name, dna)
 
         agent_dir.mkdir(parents=True, exist_ok=True)
 
@@ -160,13 +280,7 @@ class NeuroGenerator:
 
     async def generate_dna(self, agent_name: str, dna: dict) -> str:
         """Saves the dna.yaml for a new agent."""
-        tipo = dna.get("tipo", "pessoa")
-        if tipo == "cosmologia":
-            agent_dir = Path("agents/cosmology") / agent_name
-        elif tipo == "programa":
-            agent_dir = Path("agents/programas") / agent_name
-        else:
-            agent_dir = Path("agents") / agent_name
+        agent_dir = self._agent_dir(agent_name, dna)
 
         agent_dir.mkdir(parents=True, exist_ok=True)
 
@@ -179,13 +293,7 @@ class NeuroGenerator:
 
     async def generate_requirements(self, agent_name: str, dna: dict) -> str:
         """Generates requirements.txt for a new agent."""
-        tipo = dna.get("tipo", "pessoa")
-        if tipo == "cosmologia":
-            agent_dir = Path("agents/cosmology") / agent_name
-        elif tipo == "programa":
-            agent_dir = Path("agents/programas") / agent_name
-        else:
-            agent_dir = Path("agents") / agent_name
+        agent_dir = self._agent_dir(agent_name, dna)
 
         reqs = (
             "fastapi==0.115.0\n"
@@ -212,13 +320,7 @@ class NeuroGenerator:
         The image is built with a tar context (agent files + shared/) so no
         host path resolution is required by the Zelador at build time.
         """
-        tipo = dna.get("tipo", "pessoa")
-        if tipo == "cosmologia":
-            agent_dir = Path("agents/cosmology") / agent_name
-        elif tipo == "programa":
-            agent_dir = Path("agents/programas") / agent_name
-        else:
-            agent_dir = Path("agents") / agent_name
+        agent_dir = self._agent_dir(agent_name, dna)
 
         porta = dna.get("porta", 8200)
         dockerfile_content = (
@@ -246,6 +348,7 @@ class NeuroGenerator:
         logger.info(f"[NeuroGen] Iniciando geração completa do agente: {agent_name}")
 
         dna_file = await self.generate_dna(agent_name, dna)
+        disc_file = await self.generate_disc(agent_name, dna)
         neuro_files = await self.generate(agent_name, dna)
         api_file = await self.generate_api(agent_name, dna)
         req_file = await self.generate_requirements(agent_name, dna)
@@ -254,11 +357,12 @@ class NeuroGenerator:
         result = {
             "agent_name": agent_name,
             "dna_file": dna_file,
+            "disc_file": disc_file,
             "neuro_files": neuro_files,
             "api_file": api_file,
             "requirements_file": req_file,
             "dockerfile": dockerfile,
-            "total_files": 1 + len(neuro_files) + 1 + 1 + 1,
+            "total_files": 1 + 1 + len(neuro_files) + 1 + 1 + 1,
         }
 
         logger.info(

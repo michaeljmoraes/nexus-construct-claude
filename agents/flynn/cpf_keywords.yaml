@@ -1,0 +1,118 @@
+versao: 1
+fallback_model: deepseek-coder:6.7b
+categorias:
+  deterministica:
+    - health
+    - saude
+    - status
+    - online
+    - verificar
+    - verifique
+    - checar
+    - checagem
+    - monitorar
+    - logs
+    - log
+    - container
+    - docker
+    - reiniciar
+    - restart
+    - subir
+    - descer
+    - deploy
+    - compose
+    - endpoint
+    - porta
+    - persistir
+    - registrar
+    - estado
+    - snapshot
+    - sync
+    - backup
+    - listar
+    - obter
+    - salvar
+    - checkpoint
+    - disponibilidade
+    - executar comando
+    - reiniciar servico
+    # Operações matemáticas e lógicas
+    - calcular
+    - calculo
+    - resultado
+    - matematica
+    - soma
+    - somar
+    - multiplicacao
+    - multiplicar
+    - divisao
+    - dividir
+    - subtracao
+    - subtrair
+    - exponencial
+    - raiz
+    - potencia
+    - "+"
+    - "-"
+    - "*"
+    - "/"
+    - "x"
+    - vezes
+    - dividido
+    - mais
+    - menos
+  cognitiva:
+    - analisar
+    - diagnosticar
+    - diagnostico
+    - investigar
+    - comparar
+    - otimizar
+    - avaliar
+    - decidir
+    - estrategia
+    - estrategico
+    - trade-off
+    - causa raiz
+    - planejar
+    - priorizar
+    - interpretar
+    - resolver
+    - classificar
+    - sintetizar
+    - explicar
+    - contexto
+    - proposito
+    - intencao
+    - arquitetura
+    - melhor caminho
+    - novo agente
+    - criativo
+    - criar
+    - inovar
+    - narrativa
+    - original
+    - redigir
+    - revisar
+    - desenhar fluxo
+    - tomar decisao
+  ambigua:
+    - qual melhor
+    - sem contexto
+    - indefinido
+    - talvez
+    - pode ser
+    - nao sei
+    - não sei
+    - algo
+    - isso
+    - aquilo
+    - alguma coisa
+    - ou isso
+    - ou aquilo
+    - depende
+    - mais ou menos
+    - generico
+    - geral
+    - vago
+    - qualquer coisa

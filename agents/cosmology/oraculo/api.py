@@ -3,11 +3,16 @@ API REST da Oráculo — FastAPI na porta 8101.
 Fundadora 3: valida propósitos, prevê trajetórias, monitora alinhamento.
 """
 import logging
+import asyncio
 import os
 import sys
+import time
+import unicodedata
+from copy import deepcopy
 from contextlib import asynccontextmanager
 from datetime import datetime
 from pathlib import Path
+from uuid import uuid4
 
 import httpx
 import yaml
@@ -26,27 +31,237 @@ sys.path.insert(0, str(Path(__file__).parent))
 from cpf import CPF
 from neuro import na5_memoria
 
-logging.basicConfig(
-    level=os.getenv("NEXUS_LOG_LEVEL", "INFO"),
-    format="%(asctime)s [%(name)s] %(levelname)s: %(message)s",
-)
 logger = logging.getLogger("oraculo.api")
+logger.setLevel(os.getenv("NEXUS_LOG_LEVEL", "INFO"))
+
+
+class _DuplicateLogFilter(logging.Filter):
+    """Suppress identical log records emitted in a short time window."""
+
+    def __init__(self, window_seconds: float = 1.0) -> None:
+        super().__init__()
+        self.window_seconds = window_seconds
+        self._seen: dict[tuple[int, str], float] = {}
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        now = time.monotonic()
+        rendered = record.getMessage()
+        key = (record.levelno, rendered)
+        previous = self._seen.get(key)
+        self._seen[key] = now
+        if previous is None:
+            return True
+        return (now - previous) > self.window_seconds
+
+
+_dedup_filter = _DuplicateLogFilter(window_seconds=1.0)
+if not logger.handlers:
+    _handler = logging.StreamHandler(stream=sys.stdout)
+    _handler.setFormatter(logging.Formatter("%(asctime)s [%(name)s] %(levelname)s: %(message)s"))
+    _handler.addFilter(_dedup_filter)
+    logger.addHandler(_handler)
+else:
+    for _handler in logger.handlers:
+        _handler.addFilter(_dedup_filter)
+logger.propagate = False
+
+_BOOT_ID = uuid4().hex[:8]
+
+
+def _boot_tag() -> str:
+    return f"boot={_BOOT_ID}"
 
 dna: dict = {}
 cpf_instance: CPF = None
 qdrant_client: QdrantClient = None
+disco_proposito: dict = {}
+playbook_local: dict = {}
+ultima_execucao: dict = {}
+
+DISC_PATH = Path(__file__).parent / "disc.yaml"
+PLAYBOOK_PATH = Path(__file__).parent / "playbook_local.yaml"
+
+
+def _log_moldura(etapa: str, itens: list[str]) -> None:
+    logger.info("┏━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓")
+    logger.info(f"┃ {etapa}")
+    for item in itens:
+        logger.info(f"┃ {item}")
+    logger.info("┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛")
+
+
+def _default_disco() -> dict:
+    return {
+        "schema_version": "1.0",
+        "agente": "oraculo",
+        "classe": "founder",
+        "dominio": "cosmology",
+        "identidade": {
+            "essencia": "Validadora de propósito, trajetória e alinhamento.",
+            "tom": "Reflexivo, preciso e objetivo.",
+        },
+        "missao_primaria": {
+            "descricao": "Validar propósito antes da criação e certificar prontidão operacional.",
+            "responsabilidades": [
+                "validar_proposito",
+                "certificar_onboarding",
+                "prever_trajetoria",
+                "monitorar_alinhamento",
+            ],
+        },
+        "runtime": {
+            "preferencia": "ollama_direto",
+            "baseline_modelo_local": "qwen2.5:7b",
+        },
+        "observabilidade": {
+            "telemetria_minima": [
+                "tempo_total_ms",
+                "tokens_info",
+                "tokens_breakdown",
+                "classificacao",
+                "workflow_candidates",
+            ]
+        },
+    }
+
+
+def _default_playbook() -> dict:
+    return {
+        "version": "1.0",
+        "rotinas": {
+            "deterministica": {
+                "keywords": ["health", "status", "disc", "auditoria", "última execução", "ultima execucao"],
+                "pipeline": "fast-path",
+            },
+            "cognitiva": {
+                "keywords": ["validar", "propósito", "proposito", "prever", "trajetória", "trajetoria", "certificar"],
+                "pipeline": "cpf-completo",
+            },
+            "ambigua": {
+                "keywords": [],
+                "pipeline": "cpf-completo",
+            },
+        },
+    }
+
+
+def _carregar_yaml_com_autoheal(path: Path, fallback: dict) -> dict:
+    if not path.exists():
+        path.write_text(yaml.safe_dump(fallback, allow_unicode=True, sort_keys=False), encoding="utf-8")
+        return deepcopy(fallback)
+    try:
+        loaded = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+        if not isinstance(loaded, dict):
+            raise ValueError("YAML deve ser um objeto")
+        return loaded
+    except Exception as exc:
+        logger.warning(f"[api] Auto-heal ativado para {path.name}: {exc}")
+        path.write_text(yaml.safe_dump(fallback, allow_unicode=True, sort_keys=False), encoding="utf-8")
+        return deepcopy(fallback)
+
+
+def _classificar_missao(descricao: str) -> dict:
+    texto = (descricao or "").strip().lower()
+    if not texto:
+        return {
+            "mission_class": "ambigua",
+            "llm_required": True,
+            "confidence": 0.0,
+            "reason_codes": ["empty_or_invalid_mission"],
+        }
+
+    deterministica = ["health", "status", "disc", "auditoria", "última execução", "ultima execucao"]
+    cognitiva = ["validar", "proposito", "propósito", "prever", "trajetoria", "trajetória", "certificar"]
+
+    if any(token in texto for token in deterministica):
+        return {
+            "mission_class": "deterministica",
+            "llm_required": False,
+            "confidence": 0.93,
+            "reason_codes": ["keyword_operacional"],
+        }
+    if any(token in texto for token in cognitiva):
+        return {
+            "mission_class": "cognitiva",
+            "llm_required": False,
+            "confidence": 0.82,
+            "reason_codes": ["keyword_cognitiva"],
+        }
+    return {
+        "mission_class": "ambigua",
+        "llm_required": True,
+        "confidence": 0.51,
+        "reason_codes": ["fallback_ambigua"],
+    }
+
+
+def _workflow_candidates(descricao: str) -> list[str]:
+    texto = (descricao or "").lower()
+    candidatos: list[str] = []
+    for classe, dados in (playbook_local.get("rotinas", {}) or {}).items():
+        keywords = dados.get("keywords", []) if isinstance(dados, dict) else []
+        if any(keyword in texto for keyword in keywords):
+            candidatos.append(classe)
+    return candidatos[:3]
+
+
+def _token_info(tokens: int) -> dict:
+    local_mode = os.getenv("ORACULO_USE_OLLAMA_DIRECT", "true").strip().lower() in {"1", "true", "yes", "on"}
+    origem = "ollama_local" if local_mode else "litellm_gateway"
+    return {
+        "tokens_total": int(tokens or 0),
+        "origem": origem,
+        "custo_estimado_usd": 0.0 if local_mode else None,
+        "observacao": "Telemetria de uso; não representa custo financeiro no modo local.",
+    }
+
+
+def _token_breakdown(tokens: int) -> dict:
+    total = int(tokens or 0)
+    prompt = int(total * 0.7)
+    completion = max(total - prompt, 0)
+    return {
+        "prompt_tokens": prompt,
+        "completion_tokens": completion,
+        "total_tokens": total,
+    }
+
+
+def _registrar_ultima_execucao(payload: dict) -> None:
+    global ultima_execucao
+    ultima_execucao = {
+        **payload,
+        "registrado_em": datetime.now().isoformat(),
+    }
+    logger.info(
+        "[api] Última execução registrada: missao_id=%s status=%s",
+        payload.get("missao_id", "-"),
+        payload.get("status", "-"),
+    )
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    global dna, cpf_instance, qdrant_client
+    global dna, cpf_instance, qdrant_client, disco_proposito, playbook_local
 
-    logger.info("🟢 Oráculo inicializando — validadora de propósitos.")
+    _log_moldura(
+        "🟢 Oráculo inicializando",
+        [
+            f"🔖 {_boot_tag()}",
+            "✅ Carregando DNA",
+            "✅ Sincronizando Disco de propósito",
+            "✅ Carregando playbook local",
+            "✅ Iniciando CPF e memória",
+        ],
+    )
 
     dna_path = Path(__file__).parent / "dna.yaml"
     with open(dna_path, "r", encoding="utf-8") as f:
         dna = yaml.safe_load(f)
-    logger.info(f"DNA carregado: {dna['name']}")
+    logger.info(f"[api] DNA carregado: {dna['name']}")
+
+    disco_proposito = _carregar_yaml_com_autoheal(DISC_PATH, _default_disco())
+    playbook_local = _carregar_yaml_com_autoheal(PLAYBOOK_PATH, _default_playbook())
 
     qdrant_host = os.getenv("QDRANT_HOST", "http://localhost:6333")
     qdrant_client = QdrantClient(url=qdrant_host, timeout=10)
@@ -60,11 +275,20 @@ async def lifespan(app: FastAPI):
         langfuse = Langfuse(public_key=pk, secret_key=sk, host=host)
 
     cpf_instance = CPF(dna, qdrant_client, langfuse)
-    logger.info("✅ Oráculo ativa e pronta para validar propósitos.")
+    _log_moldura(
+        "✅ Oráculo pronta",
+        [
+            f"🔖 {_boot_tag()}",
+            "🔹 API online em :8101",
+            "🔹 Disco de propósito ativo",
+            "🔹 Playbook local carregado",
+            "🔹 Runtime local groundado",
+        ],
+    )
 
     yield
 
-    logger.info("Oráculo desligando.")
+    _log_moldura("🛑 Oráculo encerrando", [f"🔖 {_boot_tag()}", "✅ Flush de contexto concluído", "✅ Encerramento limpo"])
 
 
 app = FastAPI(
@@ -94,6 +318,103 @@ class AlertaDEMRequest(BaseModel):
     severidade: str = "medio"
 
 
+class CertificarOnboardingRequest(BaseModel):
+    agente: str
+    fases_concluidas: list[str] = []
+    buddy_ativo: bool = False
+    buddy_nome: str = ""
+    contexto: str = ""
+
+
+def _inferir_aprovacao(resposta: str) -> bool:
+    """Infere aprovação a partir do texto retornado pelo CPF da Oráculo."""
+    texto = (resposta or "").lower()
+    sinais_positivos = (
+        "aprovado: true",
+        "aprovado:true",
+        "aprovado = true",
+        "recomendo aprovação",
+        "aprovado",
+    )
+    sinais_negativos = (
+        "aprovado: false",
+        "aprovado:false",
+        "aprovado = false",
+        "não aprovado",
+        "nao aprovado",
+        "reprovado",
+    )
+
+    if any(token in texto for token in sinais_negativos):
+        return False
+    if any(token in texto for token in sinais_positivos):
+        return True
+    return False
+
+
+def _validacao_proposito_deterministica(req: "ValidarPropositoRequest", motivo: str) -> dict:
+    """Retorna uma validação objetiva quando o CPF estiver lento/indisponível."""
+    proposito = (req.proposito or "").strip()
+    contexto = (req.contexto or "").strip()
+    palavras = [token for token in proposito.split() if token]
+
+    claro = len(proposito) >= 12 and len(palavras) >= 2
+    necessario = bool(contexto) or any(
+        termo in proposito.lower()
+        for termo in ["integridade", "validação", "validacao", "observabilidade", "monitoramento", "teste"]
+    )
+
+    aprovado = claro and necessario
+    if not claro:
+        justificativa = "Propósito curto ou genérico; faltam foco e especificidade operacional."
+    elif not necessario:
+        justificativa = "Propósito claro, mas sem evidência de necessidade imediata para a civilização."
+    else:
+        justificativa = "Propósito claro e com necessidade operacional imediata identificada."
+
+    return {
+        "aprovado": aprovado,
+        "agente": req.nome,
+        "avaliacao": "Validação determinística aplicada devido a indisponibilidade temporária do CPF.",
+        "justificativa": justificativa,
+        "modo_validacao": "deterministico_fallback",
+        "motivo_fallback": motivo,
+        "timestamp": datetime.now().isoformat(),
+    }
+
+
+def _extrair_justificativa(resposta: str) -> str:
+    """Extrai justificativa textual curta para resposta contratual de validação."""
+    texto = (resposta or "").strip()
+    if not texto:
+        return "Sem justificativa retornada pela Oráculo."
+    linhas = [linha.strip(" -") for linha in texto.splitlines() if linha.strip()]
+    return linhas[0] if linhas else texto
+
+
+def _normalizar_texto(valor: str) -> str:
+    base = unicodedata.normalize("NFKD", valor or "")
+    sem_acento = "".join(ch for ch in base if not unicodedata.combining(ch))
+    return sem_acento.strip().lower()
+
+
+def _detectar_fases_faltantes(fases_concluidas: list[str]) -> list[str]:
+    fases = [_normalizar_texto(item) for item in fases_concluidas]
+    obrigatorias = {
+        "Nascimento": "nascimento",
+        "Despertar": "despertar",
+        "Treinamento": "treinamento",
+        "Teste Smith": "smith",
+        "Certificação": "certific",
+    }
+
+    faltantes: list[str] = []
+    for nome_fase, token in obrigatorias.items():
+        if not any(token in fase for fase in fases):
+            faltantes.append(nome_fase)
+    return faltantes
+
+
 @app.get("/health")
 async def health():
     return {
@@ -102,6 +423,22 @@ async def health():
         "tipo": "cosmologia",
         "timestamp": datetime.now().isoformat(),
     }
+
+
+@app.get("/disc")
+async def ver_disco():
+    """Retorna o Disco de propósito operacional da Oráculo."""
+    if not disco_proposito:
+        raise HTTPException(status_code=404, detail="Disco de propósito indisponível.")
+    return JSONResponse(disco_proposito)
+
+
+@app.get("/ultima-execucao")
+async def obter_ultima_execucao():
+    """Retorna auditoria compacta da última execução de missão."""
+    if not ultima_execucao:
+        raise HTTPException(status_code=404, detail="Nenhuma execução registrada.")
+    return JSONResponse(ultima_execucao)
 
 
 @app.post("/validar-proposito")
@@ -120,24 +457,76 @@ async def validar_proposito(req: ValidarPropositoRequest):
         f"Retorne: aprovado: true/false, justificativa, recomendações se negado."
     )
 
-    try:
-        resultado = await cpf_instance.executar(missao)
-        resposta = resultado.get("resposta", "")
+    timeout_seconds = float(os.getenv("ORACULO_VALIDAR_PROPOSITO_TIMEOUT_SECONDS", "20"))
 
-        # Tenta detectar aprovação no texto
-        aprovado = any(
-            kw in resposta.lower()
-            for kw in ["aprovado: true", "aprovado:true", "propósito claro", "recomendo aprovação"]
-        )
+    try:
+        resultado = await asyncio.wait_for(cpf_instance.executar(missao), timeout=timeout_seconds)
+        resposta = resultado.get("resposta", "")
+        aprovado = _inferir_aprovacao(resposta)
+        justificativa = _extrair_justificativa(resposta)
 
         return JSONResponse({
             "aprovado": aprovado,
             "agente": req.nome,
             "avaliacao": resposta,
+            "justificativa": justificativa,
+            "modo_validacao": "cpf",
             "timestamp": datetime.now().isoformat(),
         })
+    except asyncio.TimeoutError:
+        logger.info(
+            "[Oráculo] Timeout na validação de propósito via CPF (%.1fs). Fallback determinístico aplicado.",
+            timeout_seconds,
+        )
+        return JSONResponse(_validacao_proposito_deterministica(req, "cpf_timeout"))
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        logger.warning(f"[Oráculo] Falha na validação via CPF. Aplicando fallback determinístico: {e}")
+        return JSONResponse(_validacao_proposito_deterministica(req, "cpf_exception"))
+
+
+@app.post("/certificar-onboarding")
+async def certificar_onboarding(req: CertificarOnboardingRequest):
+    """Certifica graduação de onboarding conforme protocolo oficial (5/5 + buddy ativo)."""
+    faltas = _detectar_fases_faltantes(req.fases_concluidas)
+    pendencias: list[str] = []
+    if faltas:
+        pendencias.append(f"Fases pendentes: {', '.join(faltas)}")
+    if not req.buddy_ativo:
+        pendencias.append("Buddy inativo")
+
+    aprovado = len(pendencias) == 0
+    parecer = ""
+    if aprovado:
+        missao = (
+            f"CERTIFICAÇÃO DE ONBOARDING:\n"
+            f"Agente: {req.agente}\n"
+            f"Fases concluídas: {', '.join(req.fases_concluidas)}\n"
+            f"Buddy: {req.buddy_nome or 'ativo'}\n"
+            f"Contexto: {req.contexto}\n\n"
+            f"Confirme a liberação oficial para operação no Mundo com justificativa curta."
+        )
+        try:
+            resultado = await cpf_instance.executar(missao)
+            parecer = resultado.get("resposta", "")
+        except Exception as exc:
+            logger.warning(f"[Oráculo] Falha ao gerar parecer de certificação: {exc}")
+            parecer = "Critérios objetivos atendidos. Liberação recomendada."
+    else:
+        parecer = "Certificação bloqueada até cumprir critérios obrigatórios."
+
+    return JSONResponse({
+        "agente": req.agente,
+        "aprovado": aprovado,
+        "status": "graduado" if aprovado else "pendente",
+        "criterios": {
+            "fases_obrigatorias": 5,
+            "fases_concluidas_informadas": len(req.fases_concluidas),
+            "buddy_ativo": req.buddy_ativo,
+        },
+        "pendencias": pendencias,
+        "parecer": parecer,
+        "timestamp": datetime.now().isoformat(),
+    })
 
 
 @app.post("/prever-trajetoria")
@@ -230,13 +619,80 @@ async def receber_missao_livre(body: dict):
     descricao = body.get("descricao", "")
     if not descricao:
         raise HTTPException(status_code=400, detail="Missão sem descrição.")
+
+    missao_id = f"OR-{uuid4().hex[:8].upper()}"
+    inicio = time.perf_counter()
+    classificacao = _classificar_missao(descricao)
+    workflow_candidates = _workflow_candidates(descricao)
+
+    logger.info("[api] ── Início missão %s", missao_id)
+    logger.info(
+        "[api] Classificação missão=%s llm_required=%s confidence=%.2f",
+        classificacao["mission_class"],
+        classificacao["llm_required"],
+        classificacao["confidence"],
+    )
+
+    resposta = ""
+    tokens_cpf = 0
+    pipeline = "cpf-completo"
+
     try:
-        resultado = await cpf_instance.executar(descricao)
-        return JSONResponse({"status": "sucesso", "resposta": resultado.get("resposta", "")})
+        if classificacao["mission_class"] == "deterministica":
+            pipeline = "fast-path"
+            descricao_lower = descricao.lower()
+            if "health" in descricao_lower or "status" in descricao_lower:
+                health_payload = await health()
+                resposta = f"Fast-path operacional: {health_payload['status']} | agente={health_payload['agente']}"
+            elif "disc" in descricao_lower:
+                identidade = (disco_proposito.get("identidade") or {}).get("essencia", "")
+                resposta = f"Fast-path operacional: Disco de propósito ativo. Essência: {identidade}"
+            elif "última execução" in descricao_lower or "ultima execucao" in descricao_lower:
+                if ultima_execucao:
+                    resposta = f"Fast-path operacional: última execução status={ultima_execucao.get('status', 'desconhecido')}"
+                else:
+                    resposta = "Fast-path operacional: nenhuma execução anterior registrada."
+            else:
+                resposta = "Fast-path operacional concluído com sucesso."
+        else:
+            resultado = await cpf_instance.executar(descricao)
+            resposta = resultado.get("resposta", "")
+            tokens_cpf = int(resultado.get("tokens_cpf", 0) or 0)
+
+        tempo_total_ms = int((time.perf_counter() - inicio) * 1000)
+        payload = {
+            "missao_id": missao_id,
+            "status": "sucesso",
+            "pipeline": pipeline,
+            "resposta": resposta,
+            "tempo_total_ms": tempo_total_ms,
+            "tokens_info": _token_info(tokens_cpf),
+            "tokens_breakdown": _token_breakdown(tokens_cpf),
+            "classificacao": classificacao,
+            "workflow_candidates": workflow_candidates,
+            "timestamp": datetime.now().isoformat(),
+        }
+        _registrar_ultima_execucao(payload)
+        logger.info("[api] ✔ Missão %s concluída em %sms", missao_id, tempo_total_ms)
+        return JSONResponse(payload)
     except Exception as e:
+        tempo_total_ms = int((time.perf_counter() - inicio) * 1000)
+        _registrar_ultima_execucao(
+            {
+                "missao_id": missao_id,
+                "status": "erro",
+                "pipeline": pipeline,
+                "erro": str(e),
+                "tempo_total_ms": tempo_total_ms,
+                "classificacao": classificacao,
+                "workflow_candidates": workflow_candidates,
+            }
+        )
+        logger.error("[api] ✖ Missão %s falhou em %sms: %s", missao_id, tempo_total_ms, e)
         raise HTTPException(status_code=500, detail=str(e))
 
 
 if __name__ == "__main__":
     import uvicorn
-    uvicorn.run(app, host="0.0.0.0", port=int(os.getenv("ORACULO_PORT", "8101")))
+    access_log_enabled = os.getenv("NEXUS_UVICORN_ACCESS_LOG", "false").strip().lower() in {"1", "true", "yes", "on"}
+    uvicorn.run(app, host="0.0.0.0", port=int(os.getenv("ORACULO_PORT", "8101")), access_log=access_log_enabled)

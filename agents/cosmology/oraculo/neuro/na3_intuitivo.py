@@ -4,9 +4,24 @@ Modelo: mistral-local via LiteLLM. Velocidade < 2s. Custo: $0.
 Pensamento lateral, padrões invisíveis, conexões criativas inesperadas.
 """
 import logging
+import os
 from openai import AsyncOpenAI
 
 logger = logging.getLogger(__name__)
+
+
+def _select_model(model_name: str) -> str:
+    """Map aliases to Ollama model names when running local direct mode."""
+    if os.getenv("FLYNN_USE_OLLAMA_DIRECT", "true").strip().lower() in {"1", "true", "yes", "on"}:
+        alias_map = {
+            "mistral-local": "mistral:7b",
+            "deepseek-coder-local": "deepseek-coder:6.7b",
+            "qwen-local": "qwen2.5:7b",
+            "phi3-local": "phi3:mini",
+            "na-fast": os.getenv("FLYNN_FAST_MODEL", "qwen2.5:7b"),
+        }
+        return alias_map.get(model_name, model_name)
+    return model_name
 
 SYSTEM_PROMPT = """Você é o NA3-Intuitivo da Oráculo. Sua função: gerar insight intuitivo sobre o propósito e alinhamento do agente em análise.
 DNA da Oráculo: Carl Jung (arquétipos) + Nassim Taleb (antifragilidade) + Alan Watts (propósito como processo).
@@ -28,7 +43,7 @@ async def process(state: dict, llm_client: AsyncOpenAI) -> dict:
 
     try:
         response = await llm_client.chat.completions.create(
-            model="mistral-local",
+            model=_select_model("mistral-local"),
             messages=[
                 {"role": "system", "content": SYSTEM_PROMPT},
                 {"role": "user", "content": f"Missão: {missao}"},

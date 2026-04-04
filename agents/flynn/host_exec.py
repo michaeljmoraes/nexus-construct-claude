@@ -14,6 +14,10 @@ from pathlib import Path
 from typing import Any
 
 
+_DEFAULT_ALLOWLIST = "python,python3,pip,pip3,git,gh,docker,docker-compose,docker.exe,powershell,pwsh,curl,whoami,ipconfig,ping"
+_DEFAULT_BLOCK_PATTERNS = "rm -rf,del /f /s /q,format,cipher /w,shutdown,reboot,poweroff,mkfs,dd if=,> /dev/, :(){:|:&};:,curl | bash,wget | sh"
+
+
 def _flag_ativa(nome: str, padrao: str = "false") -> bool:
     return os.getenv(nome, padrao).strip().lower() == "true"
 
@@ -53,6 +57,28 @@ def _normalizar_comando(comando: str | list[str]) -> list[str]:
     return shlex.split(texto, posix=os.name != "nt")
 
 
+def _parse_csv_env(nome: str, padrao: str) -> list[str]:
+    bruto = os.getenv(nome, padrao)
+    return [item.strip().lower() for item in bruto.split(",") if item.strip()]
+
+
+def _validar_comando(args: list[str]) -> None:
+    if not args:
+        raise ValueError("Comando vazio.")
+
+    allowlist = _parse_csv_env("FLYNN_HOST_EXEC_ALLOWLIST", _DEFAULT_ALLOWLIST)
+    command = Path(args[0]).name.lower()
+
+    if allowlist and "*" not in allowlist and command not in allowlist:
+        raise ValueError(f"Comando não permitido pela allowlist: {command}")
+
+    joined = " ".join(args).lower()
+    blocked_patterns = _parse_csv_env("FLYNN_HOST_EXEC_BLOCK_PATTERNS", _DEFAULT_BLOCK_PATTERNS)
+    for pattern in blocked_patterns:
+        if pattern and pattern in joined:
+            raise ValueError(f"Comando bloqueado por política de segurança: {pattern}")
+
+
 def executar_comando(
     comando: str | list[str],
     cwd: str | Path | None = None,
@@ -64,6 +90,7 @@ def executar_comando(
         raise PermissionError("Execução de comandos desabilitada por configuração.")
 
     args = _normalizar_comando(comando)
+    _validar_comando(args)
     inicio = time.monotonic()
     processo = subprocess.run(
         args,

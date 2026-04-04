@@ -2,6 +2,7 @@
 NA5 base com dupla persistência: Qdrant (busca semântica) + Obsidian (memória longa).
 Importado pelos NA5 específicos de cada agente.
 """
+import asyncio
 import logging
 import os
 import uuid
@@ -13,6 +14,32 @@ logger = logging.getLogger(__name__)
 
 VECTOR_SIZE = 4096
 EMBED_MODEL = "mistral:7b"
+
+
+def _persist_qdrant_sync(
+    state: dict,
+    qdrant_client: QdrantClient,
+    collection_name: str,
+    missao: str,
+    resposta: str,
+    legado_delta: float,
+    encarnacao: int,
+) -> None:
+    """Persistência síncrona no Qdrant para execução em thread dedicada."""
+    ensure_collection(qdrant_client, collection_name)
+    vetor = embed(missao)
+    ponto = PointStruct(
+        id=str(uuid.uuid4()),
+        vector=vetor,
+        payload={
+            "missao": missao,
+            "resposta": resposta,
+            "na_ativos": state.get("na_ativos", []),
+            "legado_delta": legado_delta,
+            "encarnacao": encarnacao,
+        },
+    )
+    qdrant_client.upsert(collection_name=collection_name, points=[ponto])
 
 
 def _get_ollama_url() -> str:
@@ -89,20 +116,16 @@ async def persist(
     """Persiste missão em Qdrant + Obsidian."""
     # 1. Qdrant — busca semântica futura
     try:
-        ensure_collection(qdrant_client, collection_name)
-        vetor = embed(missao)
-        ponto = PointStruct(
-            id=str(uuid.uuid4()),
-            vector=vetor,
-            payload={
-                "missao": missao,
-                "resposta": resposta,
-                "na_ativos": state.get("na_ativos", []),
-                "legado_delta": legado_delta,
-                "encarnacao": encarnacao,
-            },
+        await asyncio.to_thread(
+            _persist_qdrant_sync,
+            state,
+            qdrant_client,
+            collection_name,
+            missao,
+            resposta,
+            legado_delta,
+            encarnacao,
         )
-        qdrant_client.upsert(collection_name=collection_name, points=[ponto])
     except Exception as e:
         logger.warning(f"[NA5] Qdrant persist falhou: {e}")
 

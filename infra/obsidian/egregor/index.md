@@ -1,4 +1,28 @@
 
+### 2026-04-03 23:30 — flynn/zelador estabilizados em modo local (contribuicao)
+**Missão:** Eliminar 404 de delegação, falso degradado e ambiguidade sobre tokens no Flynn em runtime local.
+**Contribuição:** contrato canônico `POST /missao` no Zelador, `infra_status` ajustado para LiteLLM opcional no modo local, e resposta de missão com `tokens_info` + `tokens_breakdown`.
+**Impacto:** missões determinísticas do Flynn voltaram a ciclo estável com telemetria auditável e sem regressão de governança.
+**Registro detalhado:** `contribuicoes/2026-04-03-flynn-zelador-estabilizacao-local.md`
+
+### 2026-04-03 23:30 — erro transitório de conexão pós-rebuild (erro_fertil)
+**Missão:** Entender `Invoke-RestMethod: connection was closed unexpectedly` logo após rebuild.
+**Erro fértil:** chamada de missão antes da readiness do serviço após `up -d --build`.
+**Lição:** fazer polling de `GET /health` antes de `POST /missao` para evitar falso negativo operacional.
+**Registro detalhado:** `erros_ferteis/2026-04-03-rebuild-readiness-connection-closed.md`
+
+### 2026-04-03 22:40 — ollama local benchmark e baseline de latência (contribuicao)
+**Missão:** Validar um stack local de Ollama com modelos usados pelo Flynn sem depender de LiteLLM para o fluxo local.
+**Contribuição:** baseline geral `qwen2.5:7b`, comparação de latência com `deepseek-coder:6.7b`, `mistral:7b` e `phi3:mini`, e confirmação de que o fluxo local deve priorizar `infra-ollama` direto.
+**Impacto:** futuras sessões passam a usar `qwen2.5:7b` como referência de resposta rápida e evitam regressões para providers com crédito externo.
+**Registro detalhado:** `contribuicoes/2026-04-03-ollama-local-benchmark.md`
+
+### 2026-04-03 22:40 — LiteLLM runtime antigo e fallback cobrando crédito (erro_fertil)
+**Missão:** Descobrir por que o Flynn ainda tentava fallback externo e consumia crédito.
+**Erro fértil:** o runtime do LiteLLM estava desatualizado ou não alinhado ao workspace atual.
+**Lição:** para fluxo local, usar Ollama direto e sempre confirmar `ps + logs + inspect` antes de assumir que a configuração nova entrou.
+**Registro detalhado:** `erros_ferteis/2026-04-03-litellm-runtime-antigo-e-fallback-cobrando-credito.md`
+
 ### 2026-04-03 22:00 — padronização de portas, nomes e inventário (contribuicao)
 **Missão:** Consolidar a nomenclatura canônica e o inventário runtime atual da civilização.
 **Contribuição:** projetos compose canônicos, porta-map por domínio, inventário dos containers ativos e lição anti-regressão persistida em docs + Obsidian.

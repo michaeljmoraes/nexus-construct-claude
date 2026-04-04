@@ -19,6 +19,7 @@ monitora evolução.
 - A verdade do repositório prevalece sobre qualquer instrução genérica ou prompt externo.
 - Trate `dna.yaml` como domínio/personalidade, `api.py` como aplicação e `neuro/` como infraestrutura de execução cognitiva.
 - Não invente dependências: se um framework não estiver presente no workspace, não o assuma como instalado.
+- Mudou código de runtime em `agents/`, `shared/` consumido por containers, Dockerfile ou `infra/docker-compose*.yml`? **Deploy Docker obrigatório antes de validar**.
 
 ### Nomenclatura vigente
 - Operador oficial: Delphus.
@@ -50,12 +51,25 @@ monitora evolução.
 - Prefira funções pequenas, determinísticas e com contratos explícitos.
 - Em Python, use `async/await` para I/O, `pathlib.Path`, `logging`, type hints e docstrings claras.
 - Em JavaScript/TypeScript, use JSDoc; em Python, use docstrings concisas e informativas.
+- Ordem de validação obrigatória para serviços containerizados: (1) `docker compose up -d --build` no stack afetado, (2) `GET /health`, (3) teste funcional do endpoint/fluxo.
 
 ### Compatibilidade com o ecossistema
 - A stack atual do workspace usa Python 3.12; trate “3.11+” como compatibilidade mínima, não como downgrade obrigatório.
 - Se/quando `smolagents` for adotado, mantenha `NA2`–`NA7` como unidades isoladas de capacidade; não reescreva o fluxo inteiro sem necessidade comprovada.
 - Evite “corrigir” automaticamente estratégias de provider/key switching já existentes.
+- Para inferência local, priorizar Ollama direto antes de qualquer gateway/proxy; quando o objetivo for custo zero e menor latência, preferir chamar o serviço local `infra-ollama` em vez de LiteLLM.
+- Se um modelo local estiver lento em cold start, registrar a diferença entre primeira chamada e chamada quente antes de trocar a arquitetura.
+- Para o conjunto local atual, tratar `qwen2.5:7b` como baseline geral e usar `deepseek-coder:6.7b`, `mistral:7b` e `phi3:mini` apenas quando o caso justificar o custo/latência maior.
 - Segredos e chaves de provider devem viver em `.env` ou variáveis de ambiente; nunca em fallback literal dentro de arquivos Python.
+- Em modo local (`FLYNN_USE_OLLAMA_DIRECT=true`), considerar LiteLLM como serviço opcional para o Flynn; health degradado só é válido quando serviços obrigatórios estiverem down.
+- A contagem de tokens do Flynn em Ollama local é telemetria de uso (`prompt_tokens`, `completion_tokens`, `total_tokens`) e **não** custo financeiro.
+- Após `docker compose up -d --build`, sempre aguardar readiness com polling de `/health` antes de enviar `POST /missao` para evitar erro transitório de conexão fechada.
+
+### Lição operacional crítica (Flynn/Ollama runtime — 2026-04-03)
+- `infra-ollama-pull` e `infra-ollama-warmup` são jobs one-shot: executam bootstrap e podem ficar `Exited (0)` sem representar falha.
+- Para operação contínua, o container obrigatório é `infra-ollama` (`Up` e `healthy`); jobs one-shot podem ser removidos após execução.
+- Delegação padrão do Flynn usa contrato canônico `POST /missao`; o Zelador deve responder esse endpoint para evitar `404` em `acao_executada`.
+- Em fase de ajuste, manter logs verbosos para diagnóstico; ao registrar conclusão de missão, usar linha compacta com breakdown de tokens para auditoria rápida.
 
 ### Lição operacional crítica (DNA Lab — 2026-04-03)
 - Criar agente não é o mesmo que implantar agente: `POST /criar-agente` (Arquiteto) materializa arquivos; `POST /implantar-agente` (Zelador) sobe container.

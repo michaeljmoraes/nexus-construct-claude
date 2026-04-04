@@ -59,6 +59,126 @@
 - Agentes ativos das stacks `nexus-core` e `nexus-core-programs` foram rebuildados e reiniciados para garantir execução com o código atual do workspace.
 - Matriz operacional do Zelador passou a refletir somente os agentes ativos do core (story, arquiteto, oraculo, deus_ex_machina, flynn).
 
+### Atualização operacional (2026-04-03) — stack local de Ollama validado
+
+- `infra-ollama` foi adicionado como serviço local persistente em `infra/docker-compose-core-infra.yml`.
+- Modelos locais validados em runtime no container Ollama:
+  - `qwen2.5:7b`
+  - `deepseek-coder:6.7b`
+  - `mistral:7b`
+  - `phi3:mini`
+- Lição operacional: `qwen2.5:7b` foi o baseline geral de melhor latência neste ambiente.
+
+### Atualização operacional (2026-04-03) — otimização do infra-ollama para uso multiagente
+
+- O serviço `infra-ollama` recebeu parâmetros de throughput configuráveis por ambiente:
+  - `NEXUS_OLLAMA_NUM_PARALLEL` (concorrência)
+  - `NEXUS_OLLAMA_MAX_LOADED_MODELS` (modelos residentes)
+  - `NEXUS_OLLAMA_MAX_QUEUE` (fila máxima)
+  - `NEXUS_OLLAMA_FLASH_ATTENTION` (otimização de atenção, quando suportada)
+  - `NEXUS_OLLAMA_KEEP_ALIVE` (retenção de modelo em memória)
+- Foi adicionado o serviço `infra-ollama-warmup`, executado após `infra-ollama-pull`, para pré-aquecer modelos prioritários e reduzir latência de cold start.
+- Modelos de warmup são controlados por `NEXUS_OLLAMA_WARMUP_MODELS`.
+- Lição operacional: `deepseek-coder:6.7b`, `mistral:7b` e `phi3:mini` responderam corretamente, mas com latência maior, sobretudo no cold start.
+- Lição operacional: para inferência local e custo zero, preferir `infra-ollama` direto em vez de usar LiteLLM como camada obrigatória.
+- Lição operacional: registrar sempre a diferença entre cold start e warm start antes de concluir que um modelo local é inadequado.
+- Lição operacional: o Flynn agora consulta primeiro o corpus interno do Nexus via RAG local (docs + Obsidian + Qdrant) antes de cair para resposta externa.
+
+### Atualização operacional (2026-04-03) — base de keywords do CPF + fallback inteligente
+
+- O Flynn ganhou uma base persistida de keywords do CPF em `agents/flynn/cpf_keywords.yaml`, com espelho legível em `infra/obsidian/agentes/flynn/cpf_keywords.md`.
+- A classificação agora faz match determinístico por keywords primeiro; quando não há correspondência confiável, cai para `deepseek-coder:6.7b` no Ollama local.
+- Agentes podem adicionar novos termos via endpoint `/cpf/keywords`; as adições são persistidas no vault do Obsidian para sobreviver a reinícios.
+- O health dos neurônios passou a usar Ollama direto, com modelo local e timeout ajustado, reduzindo dependência do LiteLLM para diagnóstico interno.
+
+### Atualização operacional (2026-04-03) — estabilização Flynn/Zelador em modo local
+
+
+### Atualização operacional (2026-04-04) — padrão mínimo consolidado para agentes pessoa
+
+- Todo agente pessoa deve expor um **disco de propósito** persistente e recuperável no startup, com auto-heal quando o YAML estiver inválido.
+- Toda missão deve registrar **início, classificação, pipeline e fechamento** com IDs explícitos e blocos visuais compactos.
+- O retorno de missão deve expor telemetria operacional mínima:
+  - `tempo_total_ms`
+  - `tokens_info`
+  - `tokens_breakdown`
+  - `classificacao`
+  - `workflow_candidates` quando aplicável
+- A classificação deve separar pedidos em **determinística**, **cognitiva** e **ambígua**, antes da materialização ou da execução.
+- Pedidos triviais devem seguir **fast-path** determinístico; pipeline completo só quando houver complexidade real.
+- O comportamento deve ser groundado em um **playbook operacional local** para reduzir alucinação em rotinas repetitivas.
+- O runtime local deve ser consistente com **Ollama direto** e aliases locais, com baseline atual em `qwen2.5:7b`.
+- Missões simples devem retornar **resultado real no próprio `POST /missao`**, não apenas um plano.
+- Quando houver execução assíncrona, o agente deve oferecer **polling** da missão e/ou **auditoria da última execução**.
+- Logs de startup e encerramento devem usar **moldura visual**, ícones por etapa e checklist objetivo.
+- Os NAs devem ser **compactos**: sem verborragia em saúde, diagnóstico ou conclusão.
+- O logger deve manter identidade consistente por camada (`api`, `cpf`, `NAx`) e padronização de prefixos.
+
+### Atualização operacional (2026-04-04) — Oráculo com baseline operacional aplicado
+
+- O `founder-oracle` agora mantém **Disco de propósito** persistente em `agents/cosmology/oraculo/disc.yaml`, com auto-heal de YAML inválido no startup.
+- Foi adicionado **playbook local** em `agents/cosmology/oraculo/playbook_local.yaml` para classificação operacional e seleção de pipeline.
+- `POST /missao` passou a retornar telemetria mínima (`tempo_total_ms`, `tokens_info`, `tokens_breakdown`, `classificacao`, `workflow_candidates`) com `missao_id` e `pipeline`.
+- Missões determinísticas de operação usam **fast-path** (sem pipeline cognitivo completo) para retorno objetivo e rápido.
+- Auditoria operacional disponível via `GET /ultima-execucao`; disco consultável via `GET /disc`.
+
+### Atualização operacional (2026-04-04) — Zelador com baseline operacional aplicado
+
+- O `founder-caretaker` agora mantém **Disco de propósito** persistente em `agents/cosmology/zelador/disc.yaml`, com auto-heal de YAML inválido no startup.
+- Foi adicionado **playbook local** em `agents/cosmology/zelador/playbook_local.yaml` para classificação operacional e seleção de pipeline.
+- `POST /missao` passou a suportar execução **sync/async** (`executar_async`), com `missao_id`, retorno imediato em sync e consulta por polling em `GET /missao/{missao_id}`.
+- O retorno de missão expõe telemetria mínima (`tempo_total_ms`, `tokens_info`, `tokens_breakdown`, `classificacao`, `workflow_candidates`) e resultado operacional real em fast-path.
+- Auditoria operacional disponível via `GET /ultima-execucao`; disco consultável via `GET /disc`.
+- Foi adicionado `POST /executar-host` com **guardrail deny-by-default**: endpoint só executa comandos quando `ZELADOR_HOST_EXEC_ENABLED=true`; em modo padrão retorna `403`.
+
+### Atualização operacional (2026-04-04) — host exec permanente em Flynn e Zelador
+
+- O core foi atualizado para manter `ZELADOR_HOST_EXEC_ENABLED=true` e `FLYNN_HOST_EXEC_ENABLED=true` em runtime por padrão.
+- O `avatar-flynn` recebeu mounts operacionais para execução host orientada a automação (`/var/run/docker.sock` e workspace em `/workspace`).
+- Rebuild/deploy aplicado para `founder-caretaker` e `avatar-flynn`.
+- Validação funcional concluída com sucesso:
+  - `POST /executar-host` no Zelador retornando `exit_code=0` para comando local (`python --version`).
+  - `POST /executar-host` no Flynn retornando `exit_code=0` para comando local (`python --version`).
+
+### Atualização operacional (2026-04-04) — hardening leve de host exec
+
+- Host exec mantém habilitação permanente, porém com validação de segurança antes da execução.
+- Política aplicada em Flynn e Zelador:
+  - **allowlist** de comandos base operacionais (python/pip/git/docker/powershell/curl e utilitários de diagnóstico).
+  - **blocklist** de padrões destrutivos (`shutdown`, `format`, `rm -rf`, `del /f /s /q`, entre outros).
+- Comando fora da policy retorna `400` (inválido/bloqueado) e comando com execução desabilitada continua retornando `403`.
+- Validação de segurança em runtime: tentativa de `shutdown /r /t 0` bloqueada com status `400` em ambos os endpoints (`/executar-host` de Flynn e Zelador).
+
+### Atualização operacional (2026-04-04) — fundadores com host access (exceto Oráculo) + DEM alinhado
+
+- Política aplicada em runtime: **host access permitido** para `Zelador`, `Arquiteto`, `Deus Ex Machina` e `Flynn`; `Oráculo` permanece sem host-exec.
+- Rebuild/deploy executado para os serviços alterados (`founder-architect` e `founder-deus_ex_machina`) com readiness validado por `GET /health`.
+- Validação de policy concluída nos endpoints `POST /executar-host`:
+  - comando permitido (`python --version`) retornando `200` em Arquiteto, DEM, Flynn e Zelador;
+  - comando bloqueado (`shutdown /r /t 0`) retornando `400` nos mesmos serviços.
+- Confirmação de escopo de segurança: `POST /executar-host` no Oráculo retorna `404` (sem endpoint exposto).
+- DEM sincronizado ao baseline operacional:
+  - `POST /missao` com `executar_async=false` retorna execução completa (sync);
+  - `POST /missao` com `executar_async=true` retorna enfileiramento + `missao_id`;
+  - `GET /missao/{missao_id}`, `GET /disc` e `GET /ultima-execucao` válidos em runtime;
+  - resposta de missão com telemetria mínima (`tempo_total_ms`, `tokens_info`, `tokens_breakdown`, `classificacao`, `workflow_candidates`).
+
+### Checklist mínimo — agente pessoa
+
+- [ ] Disco de propósito persistente disponível no startup.
+- [ ] Auto-heal do disco ativo quando YAML estiver inválido.
+- [ ] Logs de startup e fechamento com moldura visual e ícones por etapa.
+- [ ] Missão recebida, classificada e concluída com ID explícito.
+- [ ] Classificação em `deterministica`, `cognitiva` ou `ambigua` antes da execução.
+- [ ] Fast-path aplicado para pedidos simples.
+- [ ] Playbook operacional local carregado.
+- [ ] Telemetria mínima de missão exposta no retorno.
+- [ ] Resultado real no `POST /missao` quando a missão for objetiva.
+- [ ] Polling e/ou auditoria da última execução em modo assíncrono.
+- [ ] Logs compactos, sem verborragia, com prefixos consistentes por camada.
+- [ ] Preferência por runtime local groundado antes de usar LLM em health/observabilidade simples.
+
+
 ### Inventário atual de containers (2026-04-03)
 
 **Core / Infra**
@@ -142,6 +262,8 @@
 - Vigia de Tokens (Task Scheduler) não configurado
 - Modelos Ollama — validar se todos os 4 estão baixados localmente
 - Primeira missão end-to-end com trace no Langfuse não realizada
+
+**Nota nova:** o stack local de Ollama foi validado, mas o uso operacional deve priorizar chamadas diretas ao `infra-ollama` para tarefas locais; LiteLLM fica como legado/opcional até haver necessidade real de multi-provider.
 
 ---
 

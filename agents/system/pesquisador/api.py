@@ -16,8 +16,10 @@ from openai import AsyncOpenAI
 
 from shared.disc import ensure_program_disc, install_program_continuity_middleware, load_yaml_disc
 
-logging.basicConfig(level=logging.INFO, format="%(asctime)s [pesquisador] %(levelname)s: %(message)s")
+if not logging.getLogger().handlers:
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s [pesquisador] %(levelname)s: %(message)s")
 logger = logging.getLogger(__name__)
+logger.propagate = False
 
 CONFIG_PATH = Path(__file__).parent / "config.yaml"
 config = yaml.safe_load(CONFIG_PATH.read_text())
@@ -27,7 +29,7 @@ DISC_DATA: dict[str, Any] = load_yaml_disc(DISC_PATH)
 app = FastAPI(title="Pesquisador", description=config["proposito"], version="1.0.0")
 install_program_continuity_middleware(app, name=config["name"], disc=DISC_DATA, logger_obj=logger)
 
-LITELLM_URL = os.getenv("LITELLM_URL", "http://litellm:4000")
+LITELLM_URL = os.getenv("NEXUS_LITELLM_URL", os.getenv("LITELLM_URL", "http://host.docker.internal:11434"))
 LITELLM_KEY = os.getenv("LITELLM_MASTER_KEY", "")
 QDRANT_HOST = os.getenv("QDRANT_HOST", "http://qdrant:6333")
 
@@ -223,4 +225,5 @@ async def tendencias(areas: str = "ia,agentes,automacao"):
 if __name__ == "__main__":
     import uvicorn
     porta = int(os.getenv("PESQUISADOR_PORT", config["porta"]))
-    uvicorn.run(app, host="0.0.0.0", port=porta)
+    access_log_enabled = os.getenv("NEXUS_UVICORN_ACCESS_LOG", "false").strip().lower() in {"1", "true", "yes", "on"}
+    uvicorn.run(app, host="0.0.0.0", port=porta, access_log=access_log_enabled)

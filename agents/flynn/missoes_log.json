@@ -1,0 +1,31 @@
+[
+  {
+    "id": "ML-001",
+    "missao": "Faca um agente teste",
+    "status": "completed",
+    "obs": "NAs: na7,na2,na1",
+    "resposta": "Missão determinística processada localmente com sucesso.",
+    "na_ativos": [
+      "na7",
+      "na2",
+      "na1"
+    ],
+    "tokens": 0,
+    "tempo_total_ms": 0,
+    "classificacao": {
+      "mission_class": "deterministica",
+      "llm_required": false,
+      "confidence": 0.9
+    },
+    "execucao": {
+      "status": "nao_executada",
+      "motivo": "missão determinística com intenção de criação de agente"
+    },
+    "nas": [
+      "na7",
+      "na2",
+      "na1"
+    ],
+    "timestamp": "2026-04-04T07:06:51.517658"
+  }
+]

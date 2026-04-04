@@ -3,6 +3,7 @@ NA4 - Emocional do Arquiteto.
 Modelo: qwen-local. Avalia fit cultural e relacional do agente proposto.
 """
 import logging
+import os
 from openai import AsyncOpenAI
 
 logger = logging.getLogger(__name__)
@@ -13,6 +14,22 @@ Foco em: como este agente vai interagir com outros agentes, possíveis conflitos
 Seja empático mas objetivo. 2-3 frases máximo."""
 
 
+
+
+def _resolver_modelo_local(modelo_alias: str) -> str:
+    if os.getenv("ARQUITETO_USE_OLLAMA_DIRECT", "true").strip().lower() not in {"1", "true", "yes", "on"}:
+        return modelo_alias
+
+    alias_map = {
+        "qwen-local": "qwen2.5:7b",
+        "mistral-local": "mistral:7b",
+        "deepseek-coder-local": "deepseek-coder:6.7b",
+        "phi3-local": "phi3:mini",
+        "na-fast": os.getenv("ARQUITETO_FAST_MODEL", "qwen2.5:7b"),
+    }
+    return alias_map.get(modelo_alias, modelo_alias)
+
+
 async def process(state: dict, llm_client: AsyncOpenAI, qe_nivel: str = "medio") -> dict:
     if state.get("modo_defensivo") or qe_nivel == "baixo":
         state["na4_output"] = ""
@@ -21,8 +38,9 @@ async def process(state: dict, llm_client: AsyncOpenAI, qe_nivel: str = "medio")
     missao = state.get("missao", "")
 
     try:
+        model_name = _resolver_modelo_local("qwen-local")
         response = await llm_client.chat.completions.create(
-            model="qwen-local",
+            model=model_name,
             messages=[
                 {"role": "system", "content": SYSTEM_PROMPT},
                 {"role": "user", "content": f"Agente proposto: {missao}"},

@@ -1,0 +1,22 @@
+version: 1
+agent: flynn
+scope:
+  observabilidade:
+    objective: "Executar health/log checks reais sem inventar infraestrutura fora do Nexus."
+    allowed_health_endpoints:
+      - "GET http://localhost:8090/health (flynn)"
+      - "GET http://founder-architect:8100/health (arquiteto)"
+      - "GET http://founder-oracle:8101/health (oraculo)"
+      - "GET http://founder-caretaker:9002/health (zelador)"
+      - "GET http://genysis-story:8001/health (story)"
+      - "GET http://person-researcher:8002/health (researcher)"
+    operational_commands:
+      - "docker logs avatar-flynn --tail 120"
+      - "docker logs founder-architect --tail 120"
+      - "docker logs founder-caretaker --tail 120"
+    forbidden_patterns:
+      - "sensores biométricos"
+      - "SIEM corporativo"
+      - "MLP"
+      - "LSTM"
+      - "endpoints fora do workspace"

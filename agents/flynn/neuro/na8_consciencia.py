@@ -19,6 +19,8 @@ from typing import Any
 import httpx
 import yaml
 
+from shared.nexus_knowledge import NexusKnowledgeRAG
+
 logger = logging.getLogger("flynn.na8_consciencia")
 
 _here = Path(__file__).parent
@@ -34,6 +36,8 @@ DISC_PATH = _disc_container if _disc_container.exists() else _disc_host
 _scripts_container = _root / "scripts"
 _scripts_host = _root / "agents" / "flynn" / "scripts"
 SCRIPTS_DIR = _scripts_container if _scripts_container.exists() else _scripts_host
+
+_knowledge_rag = NexusKnowledgeRAG()
 
 
 def _ler_disco() -> dict:
@@ -70,11 +74,31 @@ async def executar(state: dict[str, Any]) -> dict[str, Any]:
 
     disc = _ler_disco()
     saude = await _saude_nexus()
+    nexus_knowledge = await _knowledge_rag.build_context(state.get("missao", ""))
 
     fases_pendentes = disc.get("missao_primaria", {}).get("fases_pendentes", [])
     proxima_fase = fases_pendentes[0] if fases_pendentes else "Todas as fases concluídas."
 
     infra_status = saude["infra"].get("infraestrutura", "desconhecida")
+
+    # Em modo local direto, LiteLLM pode estar desligado sem degradar o fluxo do Flynn.
+    use_ollama_direct = os.getenv("FLYNN_USE_OLLAMA_DIRECT", "true").strip().lower() in {
+        "1",
+        "true",
+        "yes",
+        "on",
+    }
+    if use_ollama_direct:
+        servicos = saude.get("infra", {}).get("servicos", {})
+        if isinstance(servicos, dict):
+            relevantes = {k: v for k, v in servicos.items() if k != "litellm"}
+            if relevantes:
+                todos_up = all(
+                    isinstance(info, dict) and info.get("status") == "up"
+                    for info in relevantes.values()
+                )
+                infra_status = "saudavel" if todos_up else "degradada"
+
     agentes_vivos = saude["agentes"].get("agentes_vivos", "?")
     agentes_total = saude["agentes"].get("agentes_total", "?")
 
@@ -94,7 +118,7 @@ async def executar(state: dict[str, Any]) -> dict[str, Any]:
         f"===========================\n"
     )
 
-    logger.info(f"[NA8] Consciência montada. Próxima fase: {proxima_fase} | Infra: {infra_status}")
+    logger.info(f"[NA8] Consciência montada. Disco sincronizado | Infra: {infra_status}")
 
     return {
         **state,
@@ -105,6 +129,7 @@ async def executar(state: dict[str, Any]) -> dict[str, Any]:
             "infra_status": infra_status,
             "contexto_consciencia": contexto_consciencia,
         },
+        "nexus_knowledge": nexus_knowledge,
         "contexto_adicional": state.get("contexto_adicional", "") + "\n" + contexto_consciencia,
         "na_ativos": state.get("na_ativos", []) + ["na8"],
     }

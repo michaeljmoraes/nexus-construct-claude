@@ -21,8 +21,10 @@ def reinforce(state: dict, dna: dict) -> dict:
         memoria_relevante = (memoria[0].get("resposta_anterior", "") or "")[:320]
 
     contexto_anterior = ""
+    proxima_fase = "Todas as fases concluídas."
     if isinstance(na8, dict):
         contexto_anterior = (na8.get("contexto_consciencia", "") or "")[:500]
+        proxima_fase = (na8.get("proxima_fase", "") or "").strip() or proxima_fase
 
     recorrencia = bool(missao and memoria_relevante)
     proposito_atual = f"{proposito_base}. Foco atual: {missao or proposito_base}"
@@ -31,6 +33,8 @@ def reinforce(state: dict, dna: dict) -> dict:
         "identidade": nome,
         "proposito_base": proposito_base,
         "proposito_atual": proposito_atual,
+        "proxima_fase": proxima_fase,
+        "proxima_missao": f"Executar: {proxima_fase}",
         "recorrencia": recorrencia,
         "memoria_relevante": memoria_relevante,
         "contexto_anterior": contexto_anterior,
@@ -42,5 +46,5 @@ def reinforce(state: dict, dna: dict) -> dict:
     }
 
     state["na_ativos"] = state.get("na_ativos", []) + ["na9"]
-    logger.info("[NA9] Propósito consolidado e continuidade ativada.")
+    logger.info("[NA9] Propósito consolidado. Próxima fase/missão: %s", proxima_fase)
     return state

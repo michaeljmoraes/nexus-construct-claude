@@ -4,24 +4,29 @@ Clone Digital do Delphus. Construtor da Grid. Guardião do roadmap do Nexus.
 Flynn gerencia seu próprio ciclo de consciência — não depende de agendador externo.
 """
 import asyncio
+import unicodedata
+from dataclasses import dataclass
 import json
 import logging
 import os
+import re
 import shlex
 import sys
 import time
+import uuid
 from contextlib import asynccontextmanager
 from datetime import datetime
 from pathlib import Path
-from typing import Optional
+from typing import Any, Literal, Optional
 
 import uvicorn
 import yaml
 import httpx
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse as FastAPIJSONResponse
 from pydantic import BaseModel
+from openai import AsyncOpenAI
 from qdrant_client import QdrantClient
 from langfuse import Langfuse
 
@@ -31,7 +36,7 @@ sys.path.insert(0, str(project_root))
 sys.path.insert(0, str(Path(__file__).parent))
 
 from cpf import CPF
-from action_router import planear
+from action_router import ActionPlan, planear
 from delegation import (
     criar_agente as delegar_criar_agente,
     delegar_para_arquiteto,
@@ -40,16 +45,35 @@ from delegation import (
     delegar_para_zelador,
 )
 from host_exec import exec_enabled, executar_comando
+from shared.nexus_workflows import (
+    list_workflows,
+    match_workflows,
+    workflow_catalog_summary,
+    workflow_match_to_dict,
+    workflow_to_dict,
+)
 from neuro import na5_memoria, na8_consciencia
 import checkpoint as ckpt
 
 # ── Logging verboso ────────────────────────────────────────────────────────────
-logging.basicConfig(
-    level=os.getenv("NEXUS_LOG_LEVEL", "DEBUG"),
-    format="%(asctime)s [%(name)s] %(levelname)s: %(message)s",
-    datefmt="%H:%M:%S",
-)
 logger = logging.getLogger("flynn.api")
+logger.setLevel(os.getenv("NEXUS_LOG_LEVEL", "DEBUG"))
+if not logger.handlers:
+    _handler = logging.StreamHandler()
+    _handler.setFormatter(logging.Formatter(
+        "%(asctime)s [%(name)s] %(levelname)s: %(message)s",
+        datefmt="%H:%M:%S",
+    ))
+    logger.addHandler(_handler)
+logger.propagate = False
+
+
+class JSONResponse(FastAPIJSONResponse):
+    """JSON response that escapes non-ASCII characters for console safety."""
+
+    @staticmethod
+    def render(content: Any) -> bytes:
+        return json.dumps(content, ensure_ascii=True, default=str).encode("utf-8")
 
 # ── Estado global ──────────────────────────────────────────────────────────────
 dna: dict = {}
@@ -71,13 +95,615 @@ _estado_atual: dict = {
     "checkpoint_disponivel": False,
     "checkpoint_missao": "",
 }
+_ultima_execucao: dict = {}
+
+_CANONICAL_NA_ORDER = ["na8", "na7", "na5", "na9", "na2", "na3", "na4", "na6", "na1"]
+_CANONICAL_NA_INDEX = {na: idx for idx, na in enumerate(_CANONICAL_NA_ORDER)}
+
+# ── Controle de missões sequencial ──────────────────────────────────────────────
+_missao_em_execucao: Optional[str] = None  # ID da missão em execução
+_fila_missoes: list[dict] = []  # Fila de missões aguardando
+_lock_missao: asyncio.Lock = None  # Lock para acesso thread-safe
+
+# ── Cache de keywords determinísticas (O(1) lookup) ──────────────────────────────
+_deterministic_keywords_set: set[str] = set()  # Carregado ao iniciar
 
 _CONFIG_PATH = Path(__file__).parent / "ciclo_config.json"
 _MISSOES_PATH = Path(__file__).parent / "missoes_log.json"
 _DEFAULT_INTERVAL = 1800
 _ZELADOR_CACHE_TTL = int(os.getenv("FLYNN_ZELADOR_CACHE_TTL", "15"))
+_HEALTH_CACHE_TTL = int(os.getenv("FLYNN_HEALTH_CACHE_TTL", "30"))
 _zelador_cache_payload: dict = {}
 _zelador_cache_ts: float = 0.0
+_health_cache_payload: dict = {}
+_health_cache_ts: float = 0.0
+llm_client: AsyncOpenAI | None = None
+health_llm_client: AsyncOpenAI | None = None
+
+_CPF_KEYWORDS_SEED_PATH = Path(__file__).parent / "cpf_keywords.yaml"
+_OBS_PLAYBOOK_PATH = Path(__file__).parent / "operational_playbook.yaml"
+_BOOT_ID = uuid.uuid4().hex[:8]
+
+
+def _boot_tag() -> str:
+    return f"boot={_BOOT_ID}"
+
+
+def _cpf_keywords_runtime_path() -> Path:
+    """Return the persisted runtime path for the CPF keyword catalog."""
+    vault_raw = os.getenv("OBSIDIAN_VAULT_PATH", "")
+    base = Path(vault_raw) if vault_raw else project_root / "infra" / "obsidian"
+    return base / "agentes" / "flynn" / "cpf_keywords.yaml"
+
+
+CPF_KEYWORD_CATEGORIES: tuple[str, ...] = ("deterministica", "cognitiva", "ambigua")
+
+CREATE_AGENT_INTENT_PHRASES: tuple[str, ...] = (
+    "novo agente",
+    "novo agente de teste",
+    "criar agente",
+    "criar novo agente",
+    "crie um agente",
+    "crie um novo agente",
+    "crie novo agente",
+    "faca um agente",
+    "faca um agente de teste",
+    "faca agente de teste",
+    "faça um agente",
+    "faça um agente de teste",
+    "gerar agente",
+    "gerar novo agente",
+    "materializar agente",
+    "agente de teste",
+    "agente teste",
+)
+
+
+def _texto_indica_criacao_agente(texto: str) -> bool:
+    texto_norm = _normalizar_texto(texto)
+    if not texto_norm:
+        return False
+    return any(gatilho in texto_norm for gatilho in CREATE_AGENT_INTENT_PHRASES)
+
+
+def _default_cpf_keyword_catalog() -> dict:
+    """Return the built-in seed keyword catalog for the CPF."""
+    return {
+        "versao": 1,
+        "fallback_model": "deepseek-coder:6.7b",
+        "categorias": {
+            "deterministica": [
+                "health",
+                "saude",
+                "status",
+                "online",
+                "verifique",
+                "validar",
+                "checar",
+                "checagem",
+                "monitorar",
+                "logs",
+                "log",
+                "container",
+                "docker",
+                "reiniciar",
+                "restart",
+                "subir",
+                "descer",
+                "deploy",
+                "compose",
+                "endpoint",
+                "porta",
+                "persistir",
+                "registrar",
+                "estado",
+                "snapshot",
+                "sync",
+                "backup",
+                "listar",
+                "obter",
+                "salvar",
+                "checkpoint",
+                # Operações matemáticas e lógicas
+                "calcular",
+                "calculo",
+                "resultado",
+                "matematica",
+                "soma",
+                "somar",
+                "multiplicacao",
+                "multiplicar",
+                "divisao",
+                "dividir",
+                "subtracao",
+                "subtrair",
+                "exponencial",
+                "raiz",
+                "potencia",
+                "+",
+                "-",
+                "*",
+                "/",
+                "x",
+                "vezes",
+                "dividido",
+                "mais",
+                "menos",
+            ],
+            "cognitiva": [
+                "analisar",
+                "diagnosticar",
+                "diagnostico",
+                "investigar",
+                "comparar",
+                "otimizar",
+                "avaliar",
+                "decidir",
+                "estrategia",
+                "estrategico",
+                "trade-off",
+                "causa raiz",
+                "planejar",
+                "priorizar",
+                "interpretar",
+                "resolver",
+                "classificar",
+                "sintetizar",
+                "explicar",
+                "contexto",
+                "proposito",
+                "intencao",
+                "arquitetura",
+                "melhor caminho",
+                "novo agente",
+                "criativo",
+                "criar",
+                "inovar",
+                "narrativa",
+                "original",
+            ],
+            "ambigua": [
+                "qual melhor",
+                "sem contexto",
+                "indefinido",
+                "talvez",
+                "pode ser",
+                "nao sei",
+                "não sei",
+                "algo",
+                "isso",
+                "aquilo",
+                "alguma coisa",
+                "ou isso",
+                "ou aquilo",
+                "depende",
+                "mais ou menos",
+                "genérico",
+                "geral",
+                "vago",
+            ],
+        },
+    }
+
+
+def _normalizar_texto(valor: str) -> str:
+    base = unicodedata.normalize("NFKD", valor or "")
+    sem_acento = "".join(ch for ch in base if not unicodedata.combining(ch))
+    return sem_acento.strip().lower()
+
+
+def _normalizar_catalogo(catalogo: dict | None) -> dict:
+    """Normalize and de-duplicate the keyword catalog."""
+    base = _default_cpf_keyword_catalog()
+    if isinstance(catalogo, dict):
+        base["versao"] = catalogo.get("versao", base["versao"])
+        base["fallback_model"] = catalogo.get("fallback_model", base["fallback_model"])
+        categorias = catalogo.get("categorias", {})
+        if isinstance(categorias, dict):
+            for categoria in CPF_KEYWORD_CATEGORIES:
+                termos = categorias.get(categoria, [])
+                if isinstance(termos, list):
+                    base["categorias"][categoria] = termos
+
+    for categoria in CPF_KEYWORD_CATEGORIES:
+        vistos: set[str] = set()
+        limpos: list[str] = []
+        for termo in base["categorias"].get(categoria, []):
+            termo_limpo = _normalizar_texto(str(termo))
+            if termo_limpo and termo_limpo not in vistos:
+                vistos.add(termo_limpo)
+                limpos.append(termo_limpo)
+        base["categorias"][categoria] = limpos
+
+    return base
+
+
+def _ler_yaml(path: Path) -> dict:
+    if not path.exists():
+        return {}
+    try:
+        data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+        return data if isinstance(data, dict) else {}
+    except Exception as exc:
+        logger.warning(f"[Flynn] Falha ao ler catálogo CPF em {path}: {exc}")
+        return {}
+
+
+def _salvar_yaml(path: Path, data: dict) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(yaml.safe_dump(data, allow_unicode=True, sort_keys=False), encoding="utf-8")
+
+
+def _carregar_cpf_keywords() -> dict:
+    """Load seed + runtime keyword catalog and merge them."""
+    seed = _normalizar_catalogo(_ler_yaml(_CPF_KEYWORDS_SEED_PATH))
+    runtime_path = _cpf_keywords_runtime_path()
+    runtime = _normalizar_catalogo(_ler_yaml(runtime_path)) if runtime_path.exists() else _normalizar_catalogo({})
+    merged = _normalizar_catalogo(seed)
+
+    for categoria in CPF_KEYWORD_CATEGORIES:
+        existentes = set(merged["categorias"].get(categoria, []))
+        for termo in runtime["categorias"].get(categoria, []):
+            if termo not in existentes:
+                merged["categorias"].setdefault(categoria, []).append(termo)
+                existentes.add(termo)
+
+    return merged
+
+
+def _salvar_cpf_keywords_runtime(catalogo: dict) -> None:
+    """Persist the keyword catalog to the runtime vault path."""
+    _salvar_yaml(_cpf_keywords_runtime_path(), _normalizar_catalogo(catalogo))
+
+
+async def _persistir_cpf_keywords_obsidian(catalogo: dict, origem: str, termos: list[str], categoria: str) -> None:
+    """Mirror keyword catalog changes into Obsidian for long-term auditability."""
+    try:
+        from shared.obsidian.obsidian_writer import ObsidianWriter
+
+        obs = ObsidianWriter()
+        resumo = [
+            f"# CPF Keywords — Flynn",
+            "",
+            f"- Origem: {origem}",
+            f"- Categoria: {categoria}",
+            f"- Termos adicionados: {', '.join(termos)}",
+            f"- Total deterministica: {len(catalogo['categorias'].get('deterministica', []))}",
+            f"- Total cognitiva: {len(catalogo['categorias'].get('cognitiva', []))}",
+            f"- Total ambigua: {len(catalogo['categorias'].get('ambigua', []))}",
+            "",
+        ]
+        await obs.write(
+            "agentes/flynn/cpf_keywords.md",
+            "\n".join(resumo),
+            frontmatter={
+                "agente": "flynn",
+                "tipo": "cpf_keywords",
+                "versao": catalogo.get("versao", 1),
+            },
+        )
+    except Exception as exc:
+        logger.warning(f"[Flynn] Falha ao persistir keywords no Obsidian: {exc}")
+
+
+def _keywords_catalog() -> dict:
+    return _cpf_keywords_catalog
+
+
+def _inicializar_keywords_catalog() -> dict:
+    return _carregar_cpf_keywords()
+
+
+def _carregar_deterministic_keywords_set() -> set[str]:
+    """Load deterministic keywords into a set for O(1) lookup."""
+    global _deterministic_keywords_set
+    inicio = time.time()
+    
+    # Tentar carregar do arquivo estendido
+    extended_path = Path(__file__).parent / "deterministic_keywords_extended.yaml"
+    keywords_set: set[str] = set()
+    
+    if extended_path.exists():
+        try:
+            data = yaml.safe_load(extended_path.read_text(encoding="utf-8")) or {}
+            if isinstance(data, dict):
+                # Coletar todas as palavras de todas as categorias
+                for chave, valor in data.items():
+                    if isinstance(valor, str) and chave not in ("versao", "categoria", "algoritmo", "tamanho_esperado"):
+                        continue
+                    if isinstance(valor, list):
+                        for termo in valor:
+                            normalized = _normalizar_texto(str(termo))
+                            if normalized:
+                                keywords_set.add(normalized)
+        except Exception as exc:
+            logger.warning(f"[Flynn] Erro ao carregar keywords estendidas: {exc}")
+    
+    # Fallback: adicionar keywords padrão do catálogo
+    try:
+        catalogo = _inicializar_keywords_catalog()
+        for categoria in CPF_KEYWORD_CATEGORIES:
+            for termo in catalogo.get("categorias", {}).get(categoria, []):
+                normalized = _normalizar_texto(str(termo))
+                if normalized:
+                    keywords_set.add(normalized)
+    except Exception as exc:
+        logger.warning(f"[Flynn] Erro ao adicionar keywords padrão: {exc}")
+    
+    _deterministic_keywords_set = keywords_set
+    elapsed = time.time() - inicio
+    logger.info(f"[Flynn] ✓ Keywords determinísticas carregadas: {len(keywords_set)} termos em {elapsed:.2f}s")
+    return keywords_set
+
+
+def _match_keywords(texto: str, catalogo: dict) -> tuple[str | None, dict[str, list[str]]]:
+    """Return the strongest category match and the hits per category."""
+    hits: dict[str, list[str]] = {categoria: [] for categoria in CPF_KEYWORD_CATEGORIES}
+    texto_norm = _normalizar_texto(texto)
+
+    for categoria in CPF_KEYWORD_CATEGORIES:
+        for termo in catalogo.get("categorias", {}).get(categoria, []):
+            if termo and termo in texto_norm:
+                hits[categoria].append(termo)
+
+    scores = {categoria: len(termos) for categoria, termos in hits.items()}
+    melhor_categoria = max(scores, key=scores.get)
+    melhor_score = scores[melhor_categoria]
+
+    if melhor_score == 0:
+        return None, hits
+
+    empatados = [categoria for categoria, score in scores.items() if score == melhor_score]
+    if len(empatados) > 1:
+        return None, hits
+
+    if melhor_categoria == "ambigua":
+        return "ambigua", hits
+
+    if melhor_score >= 1 and not hits["ambigua"]:
+        return melhor_categoria, hits
+
+    return None, hits
+
+
+async def _classificar_com_deepseek_coder(missao: str, catalogo: dict) -> str:
+    """Fallback classifier using the local DeepSeek coder model."""
+    modelo = os.getenv("FLYNN_CLASSIFIER_MODEL", catalogo.get("fallback_model", "deepseek-coder:6.7b"))
+    ollama_host = os.getenv("OLLAMA_HOST", "http://localhost:11434")
+    prompt = (
+        "Voce e o CPF. Classifique a missao: "
+        f"{missao.strip()} "
+        "Responda apenas com uma palavra: deterministica, cognitiva ou ambigua."
+    )
+
+    try:
+        async with httpx.AsyncClient(timeout=120.0) as client:
+            response = await client.post(
+                f"{ollama_host}/api/generate",
+                json={
+                    "model": modelo,
+                    "prompt": prompt,
+                    "stream": False,
+                    "options": {"temperature": 0},
+                },
+            )
+            response.raise_for_status()
+            body = response.json()
+
+        texto = _normalizar_texto(str(body.get("response", "")))
+        for token in ("deterministica", "cognitiva", "ambigua"):
+            if token in texto:
+                return token
+
+        if "deterministic" in texto:
+            return "deterministica"
+        if "ambiguous" in texto:
+            return "ambigua"
+    except Exception as exc:
+        logger.warning(f"[Flynn] Fallback DeepSeek falhou: {exc}")
+
+    return "ambigua"
+
+
+@dataclass(slots=True)
+class NeuronHealthSpec:
+    """Contrato de verificação básica para um neurônio de Flynn."""
+
+    id: str
+    nome: str
+    prompt: str
+    modelo: str | None = None
+
+
+@dataclass(slots=True)
+class MissionClassification:
+    """Classificação determinística de necessidade de LLM para uma missão."""
+
+    mission_class: Literal["deterministica", "cognitiva", "ambigua"]
+    llm_required: bool
+    required_neurons: list[str]
+    confidence: float
+    score: int
+    reason_codes: list[str]
+
+
+_cpf_keywords_catalog: dict = _inicializar_keywords_catalog()
+
+
+def _classificar_missao_llm(missao: str) -> MissionClassification:
+    """Classifica a missão com base na base de keywords do CPF."""
+    texto = (missao or "").strip()
+    texto_lower = texto.lower()
+    reason_codes: list[str] = []
+
+    if not texto:
+        return MissionClassification(
+            mission_class="ambigua",
+            llm_required=True,
+            required_neurons=["na1"],
+            confidence=0.35,
+            score=0,
+            reason_codes=["empty_or_invalid_mission"],
+        )
+
+    termos_cognitivos_pesados = (
+        "estrategia",
+        "estratégia",
+        "tradeoff",
+        "trade-off",
+        "comparar",
+        "analisar",
+        "arquitetura",
+        "roadmap",
+        "planejar",
+        "otimizar",
+        "diagnosticar",
+        "criativo",
+        "criatividade",
+    )
+
+    if _texto_indica_criacao_agente(texto) and not any(token in texto_lower for token in termos_cognitivos_pesados):
+        return MissionClassification(
+            mission_class="deterministica",
+            llm_required=False,
+            required_neurons=["na7", "na8", "na9"],
+            confidence=0.93,
+            score=3,
+            reason_codes=["create_agent_intent:deterministica_fast_track"],
+        )
+
+    termos_operacionais = (
+        "health",
+        "saude",
+        "diagnostico",
+        "verificar",
+        "checagem",
+        "deploy",
+        "container",
+        "docker",
+        "endpoint",
+        "status",
+        "log",
+        "erro",
+        "reiniciar",
+        "criar agente",
+        "implantar",
+    )
+    pergunta_livre = (
+        ("?" in texto)
+        or texto_lower.startswith("qual ")
+        or texto_lower.startswith("como ")
+        or texto_lower.startswith("por que ")
+        or texto_lower.startswith("porque ")
+        or texto_lower.startswith("o que ")
+    )
+    pergunta_curta = len(texto_lower) <= 90 and texto_lower.count("?") <= 1
+
+    if (
+        pergunta_livre
+        and pergunta_curta
+        and not any(token in texto_lower for token in termos_operacionais)
+        and not any(token in texto_lower for token in termos_cognitivos_pesados)
+    ):
+        return MissionClassification(
+            mission_class="deterministica",
+            llm_required=False,
+            required_neurons=["na7", "na8", "na9"],
+            confidence=0.82,
+            score=1,
+            reason_codes=["freeform_short_question:deterministica"],
+        )
+
+    if pergunta_livre and not any(token in texto_lower for token in termos_operacionais):
+        return MissionClassification(
+            mission_class="cognitiva",
+            llm_required=False,
+            required_neurons=["na1", "na2", "na3", "na4", "na6"],
+            confidence=0.74,
+            score=1,
+            reason_codes=["freeform_question:cognitiva"],
+        )
+
+    categoria, hits = _match_keywords(texto, _cpf_keywords_catalog)
+    total_hits = sum(len(termos) for termos in hits.values())
+    if categoria:
+        reason_codes.append(f"keyword_match:{categoria}")
+        reason_codes.extend(f"hit:{termo}" for termos in hits.values() for termo in termos)
+        if categoria == "deterministica":
+            return MissionClassification(
+                mission_class="deterministica",
+                llm_required=False,
+                required_neurons=["na7", "na8", "na9"],
+                confidence=min(0.92, 0.70 + (0.05 * total_hits)),
+                score=total_hits,
+                reason_codes=reason_codes or ["deterministic_keyword_match"],
+            )
+
+        if categoria == "cognitiva":
+            return MissionClassification(
+                mission_class="cognitiva",
+                llm_required=False,
+                required_neurons=["na1", "na2", "na3", "na4", "na6"],
+                confidence=min(0.9, 0.68 + (0.04 * total_hits)),
+                score=total_hits,
+                reason_codes=reason_codes or ["cognitive_keyword_match"],
+            )
+
+        return MissionClassification(
+            mission_class="ambigua",
+            llm_required=True,
+            required_neurons=["na1", "na2", "na6"],
+            confidence=0.55,
+            score=total_hits,
+            reason_codes=reason_codes or ["ambiguous_keyword_match"],
+        )
+
+    return MissionClassification(
+        mission_class="ambigua",
+        llm_required=True,
+        required_neurons=["na1", "na2", "na6"],
+        confidence=0.3,
+        score=0,
+        reason_codes=["no_keyword_match"],
+    )
+
+
+async def _classificar_missao_com_fallback(missao: str) -> MissionClassification:
+    """Classifica via keywords e usa DeepSeek como fallback quando necessário."""
+    classificacao = _classificar_missao_llm(missao)
+    if not classificacao.llm_required:
+        return classificacao
+
+    fallback = await _classificar_com_deepseek_coder(missao, _cpf_keywords_catalog)
+    if fallback in CPF_KEYWORD_CATEGORIES:
+        return MissionClassification(
+            mission_class=fallback,
+            llm_required=fallback == "ambigua",
+            required_neurons=(
+                ["na7", "na8", "na9"]
+                if fallback == "deterministica"
+                else ["na1", "na2", "na3", "na4", "na6"]
+                if fallback == "cognitiva"
+                else ["na1", "na2", "na6"]
+            ),
+            confidence=0.8 if fallback != "ambigua" else 0.45,
+            score=classificacao.score,
+            reason_codes=classificacao.reason_codes + [f"fallback:{fallback}"],
+        )
+
+    return classificacao
+
+
+NEURON_HEALTH_SPECS: tuple[NeuronHealthSpec, ...] = (
+    NeuronHealthSpec("na1", "NA1 — Integração", "Responda apenas OK. Você está apto a sintetizar e integrar sinais do sistema."),
+    NeuronHealthSpec("na2", "NA2 — Técnico", "Responda apenas OK. Você consegue analisar problemas técnicos com precisão?"),
+    NeuronHealthSpec("na3", "NA3 — Intuitivo", "Responda apenas OK. Você consegue identificar padrões e caminhos estratégicos?"),
+    NeuronHealthSpec("na4", "NA4 — Emocional", "Responda apenas OK. Você consegue avaliar contexto humano e impacto relacional?"),
+    NeuronHealthSpec("na5", "NA5 — Memória", "Responda apenas OK. Você consegue recuperar e correlacionar contexto histórico?"),
+    NeuronHealthSpec("na6", "NA6 — Executor", "Responda apenas OK. Você consegue transformar plano em ação objetiva?"),
+    NeuronHealthSpec("na7", "NA7 — Primitivo", "Responda apenas OK. Você consegue aplicar validação básica e segurança?"),
+    NeuronHealthSpec("na8", "NA8 — Consciência", "Responda apenas OK. Você consegue ler o estado e manter consciência operacional?"),
+)
 
 
 def _ler_config() -> dict:
@@ -121,7 +747,35 @@ def _log_atividade(msg: str) -> None:
     entry = {"ts": ts, "msg": msg}
     _estado_atual["atividade_recente"].insert(0, entry)
     _estado_atual["atividade_recente"] = _estado_atual["atividade_recente"][:20]
-    logger.info(f"[Flynn] {msg}")
+
+
+def _registrar_ultima_execucao(payload: dict) -> None:
+    """Persist the latest mission execution snapshot in memory for audit endpoints."""
+
+    global _ultima_execucao
+    _ultima_execucao = {
+        **payload,
+        "registrado_em": datetime.now().isoformat(),
+    }
+    logger.debug(
+        "[Flynn] Última execução registrada: missao_id=%s status=%s",
+        payload.get("missao_id", "-"),
+        payload.get("status", "-"),
+    )
+
+
+def _ordenar_na_ativos(na_ativos: list[str] | None) -> list[str]:
+    """Normaliza e ordena neurônios ativos pela ordem canônica de Flynn."""
+    if not na_ativos:
+        return []
+
+    vistos: list[str] = []
+    for na in na_ativos:
+        na_norm = str(na).strip().lower()
+        if na_norm and na_norm not in vistos:
+            vistos.append(na_norm)
+
+    return sorted(vistos, key=lambda na: (_CANONICAL_NA_INDEX.get(na, len(_CANONICAL_NA_ORDER)), na))
 
 
 def _registrar_missao(
@@ -133,18 +787,25 @@ def _registrar_missao(
     na_ativos: list = None,
     na_outputs: dict = None,
     tokens: int = 0,
+    tempo_total_ms: int = 0,
+    classificacao: dict | None = None,
+    execucao: dict | None = None,
 ) -> None:
     """Mantém log das últimas missões para o painel — com dados completos para modal."""
+    na_ativos_ordenados = _ordenar_na_ativos(na_ativos)
     entry = {
         "id": missao_id,
         "missao": missao,           # sem truncar — modal precisa do texto completo
         "status": status,
         "obs": obs,
         "resposta": resposta,
-        "na_ativos": na_ativos or [],
+        "na_ativos": na_ativos_ordenados,
         "na_outputs": na_outputs or {},
         "tokens": tokens,
-        "nas": (na_ativos or []),   # compatibilidade com painel (coluna NAs)
+        "tempo_total_ms": int(tempo_total_ms or 0),
+        "classificacao": classificacao or {},
+        "execucao": execucao or {},
+        "nas": na_ativos_ordenados,   # compatibilidade com painel (coluna NAs)
         "timestamp": datetime.now().isoformat(),
     }
     for i, m in enumerate(_estado_atual["missoes"]):
@@ -152,9 +813,12 @@ def _registrar_missao(
             # Preserva dados existentes se novo status não trouxer resposta ainda
             if not resposta:
                 entry["resposta"] = m.get("resposta", "")
-                entry["na_ativos"] = m.get("na_ativos", [])
+                entry["na_ativos"] = _ordenar_na_ativos(m.get("na_ativos", []))
                 entry["na_outputs"] = m.get("na_outputs", {})
                 entry["tokens"] = m.get("tokens", 0)
+                entry["tempo_total_ms"] = m.get("tempo_total_ms", 0)
+                entry["classificacao"] = m.get("classificacao", {})
+                entry["execucao"] = m.get("execucao", {})
             _estado_atual["missoes"][i] = entry
             return
     _estado_atual["missoes"].insert(0, entry)
@@ -202,6 +866,153 @@ async def _get_zelador_agentes_cached() -> dict:
     return {}
 
 
+def _modelo_healthcheck() -> str:
+    """Seleciona o modelo usado nas checagens de saúde neurais."""
+    modelo = os.getenv("FLYNN_HEALTHCHECK_MODEL", "mistral:7b")
+    if isinstance(dna.get("cpf_modelo_inicial"), str):
+        candidato = str(dna.get("cpf_modelo_inicial"))
+        if not candidato.startswith("flynn-"):
+            modelo = candidato
+    return modelo
+
+
+def _token_info(tokens: int) -> dict:
+    """Describe token origin and cost semantics for mission responses."""
+    local_mode = os.getenv("FLYNN_USE_OLLAMA_DIRECT", "true").strip().lower() in {"1", "true", "yes", "on"}
+    origem = "ollama_local" if local_mode else "litellm_gateway"
+    return {
+        "tokens_total": int(tokens or 0),
+        "origem": origem,
+        "custo_estimado_usd": 0.0 if local_mode else None,
+        "observacao": "Contagem de tokens não implica custo financeiro no modo local.",
+    }
+
+
+def _token_usage_info(resultado: dict) -> dict:
+    """Return prompt/completion breakdown to explain token variability."""
+    usage = resultado.get("token_usage", {}) if isinstance(resultado, dict) else {}
+    if not isinstance(usage, dict):
+        usage = {}
+    return {
+        "prompt_tokens": int(usage.get("prompt_tokens", 0) or 0),
+        "completion_tokens": int(usage.get("completion_tokens", 0) or 0),
+        "total_tokens": int(usage.get("total_tokens", 0) or 0),
+    }
+
+
+def _mensagem_resposta_ok(resposta: str) -> bool:
+    """Valida a resposta mínima esperada de uma checagem neural."""
+    texto = _normalizar_texto(resposta)
+    return texto in {"ok", "sim", "yes", "true"} or texto.startswith("ok") or texto.startswith("sim")
+
+
+async def _consultar_neuronio_health(spec: NeuronHealthSpec, timeout_seconds: float = 5.0) -> dict:
+    """Executa uma checagem básica para um neurônio individual."""
+    client = health_llm_client or llm_client
+    if client is None:
+        return {
+            "id": spec.id,
+            "nome": spec.nome,
+            "status": "indisponivel",
+            "detalhe": "cliente LLM não inicializado",
+        }
+
+    modelo = spec.modelo or _modelo_healthcheck()
+    inicio = time.perf_counter()
+    try:
+        if health_llm_client is not None:
+            ollama_host = os.getenv("OLLAMA_HOST", "http://host.docker.internal:11434")
+            async with httpx.AsyncClient(timeout=timeout_seconds) as http:
+                response = await http.post(
+                    f"{ollama_host}/api/generate",
+                    json={
+                        "model": modelo,
+                        "prompt": f"{spec.nome}: {spec.prompt}\nResponda apenas OK.",
+                        "stream": False,
+                        "options": {"temperature": 0, "num_predict": 2},
+                    },
+                )
+                response.raise_for_status()
+                texto = (response.json().get("response") or "").strip()
+        else:
+            resposta = await asyncio.wait_for(
+                client.chat.completions.create(
+                    model=modelo,
+                    messages=[
+                        {"role": "system", "content": "Responda apenas OK."},
+                        {"role": "user", "content": f"{spec.nome}: {spec.prompt}"},
+                    ],
+                    max_tokens=4,
+                    temperature=0,
+                ),
+                timeout=timeout_seconds,
+            )
+            texto = (resposta.choices[0].message.content or "").strip()
+        tempo_ms = round((time.perf_counter() - inicio) * 1000, 2)
+        if _mensagem_resposta_ok(texto):
+            return {
+                "id": spec.id,
+                "nome": spec.nome,
+                "status": "ok",
+                "resposta": texto,
+                "tempo_ms": tempo_ms,
+                "modelo": modelo,
+            }
+        return {
+            "id": spec.id,
+            "nome": spec.nome,
+            "status": "resposta_invalida",
+            "resposta": texto,
+            "tempo_ms": tempo_ms,
+            "modelo": modelo,
+        }
+    except asyncio.TimeoutError:
+        return {
+            "id": spec.id,
+            "nome": spec.nome,
+            "status": "timeout",
+            "detalhe": f"timeout após {timeout_seconds}s",
+            "modelo": modelo,
+        }
+    except Exception as exc:
+        return {
+            "id": spec.id,
+            "nome": spec.nome,
+            "status": "erro",
+            "detalhe": str(exc),
+            "modelo": modelo,
+        }
+
+
+async def _avaliar_saude_neuronios(timeout_seconds: float = 5.0) -> dict:
+    """Executa a verificação neural completa de Flynn."""
+    resultados = await asyncio.gather(
+        *(_consultar_neuronio_health(spec, timeout_seconds=timeout_seconds) for spec in NEURON_HEALTH_SPECS)
+    )
+    neuronios_ok = sum(1 for r in resultados if r.get("status") == "ok")
+    todos_ok = neuronios_ok == len(NEURON_HEALTH_SPECS)
+    return {
+        "status": "ok" if todos_ok else "degradado",
+        "neuronios_ok": neuronios_ok,
+        "neuronios_total": len(NEURON_HEALTH_SPECS),
+        "neuronios": resultados,
+    }
+
+
+async def _obter_saude_neuronios_cacheada(timeout_seconds: float = 5.0) -> dict:
+    """Obtém a saúde dos neurônios com cache curto para evitar custo excessivo."""
+    global _health_cache_payload, _health_cache_ts
+
+    agora = time.monotonic()
+    if _health_cache_payload and (agora - _health_cache_ts) < _HEALTH_CACHE_TTL:
+        return _health_cache_payload
+
+    payload = await _avaliar_saude_neuronios(timeout_seconds=timeout_seconds)
+    _health_cache_payload = payload
+    _health_cache_ts = time.monotonic()
+    return payload
+
+
 # ── Loop de consciência autônomo ───────────────────────────────────────────────
 async def _loop_consciencia():
     logger.info("🔵 [Flynn] Loop de consciência autônomo iniciado.")
@@ -241,10 +1052,10 @@ async def _loop_consciencia():
 # ── Lifespan ───────────────────────────────────────────────────────────────────
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    global dna, cpf_instance, qdrant_client, _ciclo_task
+    global dna, cpf_instance, qdrant_client, _ciclo_task, llm_client, health_llm_client, _cpf_keywords_catalog
 
     logger.info("=" * 60)
-    logger.info("🟦 FLYNN INICIALIZANDO — Criador da Grid despertando.")
+    logger.info("🟦 FLYNN INICIALIZANDO — Criador da Grid despertando. [%s]", _boot_tag())
     logger.info("=" * 60)
 
     dna_path = Path(__file__).parent / "dna.yaml"
@@ -267,6 +1078,30 @@ async def lifespan(app: FastAPI):
     qdrant_client = QdrantClient(url=qdrant_host, timeout=10)
     na5_memoria.ensure_collection(qdrant_client)
     logger.info("[Flynn] ✓ Qdrant conectado — coleção akashico_flynn pronta.")
+
+    _cpf_keywords_catalog = _inicializar_keywords_catalog()
+    logger.info(
+        "[Flynn] ✓ Base CPF carregada: deterministica=%s cognitiva=%s ambigua=%s",
+        len(_cpf_keywords_catalog.get("categorias", {}).get("deterministica", [])),
+        len(_cpf_keywords_catalog.get("categorias", {}).get("cognitiva", [])),
+        len(_cpf_keywords_catalog.get("categorias", {}).get("ambigua", [])),
+    )
+    
+    # Carregar cache de keywords determinísticas para O(1) lookup
+    global _lock_missao
+    _carregar_deterministic_keywords_set()
+    _lock_missao = asyncio.Lock()
+    logger.info("[Flynn] ✓ Cache de keywords determinísticas pronto (O(1) lookup)")
+    logger.info("[Flynn] ✓ Lock de missões sequenciais inicializado")
+
+    litellm_url = os.getenv("NEXUS_LITELLM_URL", os.getenv("LITELLM_URL", "http://host.docker.internal:11434"))
+    litellm_key = os.getenv("LITELLM_MASTER_KEY", "")
+    llm_client = AsyncOpenAI(base_url=f"{litellm_url}/v1", api_key=litellm_key)
+    logger.info(f"[Flynn] ✓ Cliente LLM pronto: {litellm_url}")
+
+    ollama_host = os.getenv("OLLAMA_HOST", "http://host.docker.internal:11434")
+    health_llm_client = AsyncOpenAI(base_url=f"{ollama_host}/v1", api_key=os.getenv("OLLAMA_API_KEY", "ollama"))
+    logger.info(f"[Flynn] ✓ Cliente de saúde pronto: {ollama_host}")
 
     langfuse = None
     pk = os.getenv("LANGFUSE_PUBLIC_KEY", "")
@@ -299,7 +1134,7 @@ async def lifespan(app: FastAPI):
     interval = cfg.get("interval_seconds", _DEFAULT_INTERVAL)
     logger.info(f"[Flynn] ✓ Loop de consciência: {interval}s ({interval//60}min). Enabled={cfg.get('enabled',True)}")
     logger.info("=" * 60)
-    logger.info(f"🟦 FLYNN ATIVO — Grid sob controle. API:8090 Painel:8091")
+    logger.info("🟦 FLYNN ATIVO — Grid sob controle. API:8090 Painel:8091 [%s]", _boot_tag())
     logger.info("=" * 60)
 
     _ciclo_task = asyncio.create_task(_loop_consciencia())
@@ -317,9 +1152,10 @@ async def lifespan(app: FastAPI):
 async def _serve_panel():
     """Sobe o painel Delphus na porta 8091 no mesmo processo."""
     from panel_app import panel_app
-    config = uvicorn.Config(panel_app, host="0.0.0.0", port=8091, log_level="warning")
+    access_log_enabled = os.getenv("NEXUS_UVICORN_ACCESS_LOG", "false").strip().lower() in {"1", "true", "yes", "on"}
+    config = uvicorn.Config(panel_app, host="0.0.0.0", port=8091, log_level="warning", access_log=access_log_enabled)
     server = uvicorn.Server(config)
-    logger.info("[Flynn] 🖥 Painel Delphus iniciando na porta 8091...")
+    logger.info("[Flynn] 🖥 Painel Delphus iniciando na porta 8091... [%s]", _boot_tag())
     await server.serve()
 
 
@@ -349,6 +1185,32 @@ class ScriptRequest(BaseModel):
 class FasesConcluidas(BaseModel):
     fases: list[str]
 
+
+class CpfKeywordAddRequest(BaseModel):
+    categoria: Literal["deterministica", "cognitiva", "ambigua"]
+    termos: list[str]
+    origem: str = "flynn"
+    observacao: str = ""
+
+
+def _adicionar_termos_catalogo(
+    catalogo: dict,
+    categoria: Literal["deterministica", "cognitiva", "ambigua"],
+    termos: list[str],
+) -> list[str]:
+    """Add terms to the catalog and return the normalized inserted terms."""
+    catalogo.setdefault("categorias", {})
+    catalogo["categorias"].setdefault(categoria, [])
+    existentes = set(catalogo["categorias"][categoria])
+    inseridos: list[str] = []
+    for termo in termos:
+        normalizado = _normalizar_texto(termo)
+        if normalizado and normalizado not in existentes:
+            catalogo["categorias"][categoria].append(normalizado)
+            existentes.add(normalizado)
+            inseridos.append(normalizado)
+    return inseridos
+
 class CicloConfig(BaseModel):
     interval_seconds: Optional[int] = None
     interval_minutes: Optional[int] = None
@@ -368,18 +1230,99 @@ class HostExecRequest(BaseModel):
 
 
 def _deve_criar_agente(missao: str, resposta: str) -> bool:
-    texto = f"{missao}\n{resposta}".lower()
-    return any(
-        gatilho in texto
-        for gatilho in [
-            "dna lab",
-            "novo agente",
-            "criar agente",
-            "crie um agente",
-            "agente de teste",
-            "agente teste",
-        ]
+    texto_missao = (missao or "").lower()
+    texto = f"{missao}\n{resposta}"
+
+    if _missao_observabilidade(texto_missao):
+        return False
+
+    return _texto_indica_criacao_agente(texto)
+
+
+def _missao_observabilidade(texto_missao: str) -> bool:
+    if not texto_missao.strip():
+        return False
+
+    gatilhos = [
+        "check",
+        "log",
+        "logs",
+        "status",
+        "health",
+        "saude",
+        "diagnostico",
+        "diagnóstico",
+        "observabilidade",
+        "monitor",
+        "monitorar",
+        "telemetria",
+    ]
+    return any(gatilho in texto_missao for gatilho in gatilhos)
+
+
+def _carregar_playbook_observabilidade() -> dict:
+    try:
+        payload = yaml.safe_load(_OBS_PLAYBOOK_PATH.read_text(encoding="utf-8")) or {}
+        return payload.get("scope", {}).get("observabilidade", {}) or {}
+    except Exception as exc:
+        logger.warning("[Flynn] Falha ao carregar operational_playbook.yaml: %s", exc)
+        return {}
+
+
+async def _executar_checagem_observabilidade_sync() -> dict:
+    """Executa checks objetivos de health/log para retorno imediato no POST /missao."""
+
+    observabilidade = _carregar_playbook_observabilidade()
+    endpoint_specs = [str(item) for item in observabilidade.get("allowed_health_endpoints", [])]
+    urls: list[str] = []
+    for item in endpoint_specs:
+        match = re.search(r"https?://[^\s)]+", item)
+        if match:
+            urls.append(match.group(0))
+
+    async with httpx.AsyncClient(timeout=5.0) as client:
+        endpoint_results: list[dict] = []
+        for url in urls:
+            try:
+                response = await client.get(url)
+                try:
+                    body: dict | str = response.json()
+                except Exception:
+                    body = response.text[:300]
+                endpoint_results.append(
+                    {
+                        "url": url,
+                        "status_code": response.status_code,
+                        "ok": response.status_code == 200,
+                        "body": body,
+                    }
+                )
+            except Exception as exc:
+                endpoint_results.append({"url": url, "status_code": None, "ok": False, "error": str(exc)})
+
+    zelador_payload = next(
+        (
+            item.get("body", {})
+            for item in endpoint_results
+            if item.get("url") == "http://founder-caretaker:9002/health" and isinstance(item.get("body"), dict)
+        ),
+        {},
     )
+    zelador_infra_ok = str(zelador_payload.get("infraestrutura", "")).lower() == "saudavel"
+    endpoints_ok = bool(endpoint_results) and all(item.get("ok", False) for item in endpoint_results)
+
+    return {
+        "status": "executado",
+        "tipo": "observabilidade_sync",
+        "ok": endpoints_ok or zelador_infra_ok,
+        "health_checks": endpoint_results,
+        "fallback_zelador": {
+            "ok": zelador_infra_ok,
+            "infraestrutura": zelador_payload.get("infraestrutura"),
+            "servicos_up": zelador_payload.get("servicos_up"),
+            "servicos_total": zelador_payload.get("servicos_total"),
+        },
+    }
 
 
 def _deve_criar_programa(missao: str, resposta: str) -> bool:
@@ -488,6 +1431,79 @@ async def _executar_checklist_cli(
         }
 
 
+async def _executar_monitor_travamentos_cli(
+    lookback_minutes: int = 30,
+    stall_minutes: int = 10,
+    follow: bool = False,
+    interval_seconds: int = 30,
+    containers: Optional[list[str]] = None,
+) -> dict:
+    """Executa o monitor local de travamentos do fluxo de criação."""
+    script_candidates = [
+        project_root / "scripts" / "temp_tools" / "monitor_creation_flow.py",
+        Path(__file__).parent / "scripts" / "temp_tools" / "monitor_creation_flow.py",
+        Path("/app/scripts/temp_tools/monitor_creation_flow.py"),
+        Path("/scripts/temp_tools/monitor_creation_flow.py"),
+    ]
+    script_path = next((candidate for candidate in script_candidates if candidate.exists()), None)
+    if script_path is None:
+        return {
+            "ok": False,
+            "status": "monitor_ausente",
+            "erro": "Script de monitoramento não encontrado em paths candidatos",
+            "candidatos": [str(candidate) for candidate in script_candidates],
+        }
+
+    cmd = [
+        sys.executable,
+        str(script_path),
+        "--lookback-minutes",
+        str(lookback_minutes),
+        "--stall-minutes",
+        str(stall_minutes),
+        "--interval-seconds",
+        str(interval_seconds),
+    ]
+    if containers:
+        cmd.append("--containers")
+        cmd.extend(containers)
+    if follow:
+        cmd.append("--follow")
+
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            *cmd,
+            cwd=str(project_root),
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+        )
+        stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=60.0)
+        out_text = (stdout or b"").decode("utf-8", errors="replace").strip()
+        err_text = (stderr or b"").decode("utf-8", errors="replace").strip()
+
+        return {
+            "ok": proc.returncode == 0,
+            "exit_code": proc.returncode,
+            "report": out_text,
+            "stderr": err_text,
+            "command": " ".join(shlex.quote(p) for p in cmd),
+        }
+    except asyncio.TimeoutError:
+        return {
+            "ok": False,
+            "status": "monitor_timeout",
+            "erro": "Timeout executando monitor de travamentos",
+            "command": " ".join(shlex.quote(p) for p in cmd),
+        }
+    except Exception as exc:
+        return {
+            "ok": False,
+            "status": "monitor_erro_execucao",
+            "erro": str(exc),
+            "command": " ".join(shlex.quote(p) for p in cmd),
+        }
+
+
 def _extrair_porta(texto: str, padrao: int = 0) -> int:
     import re
 
@@ -541,7 +1557,7 @@ def _montar_payload_criacao(missao: str, resposta: str) -> dict:
 # ── Endpoints ──────────────────────────────────────────────────────────────────
 
 @app.get("/health")
-async def health():
+async def health(neuron_timeout_seconds: float = 12.0):
     disc_path = Path(__file__).parent / "disc.yaml"
     fases_pendentes = 0
     proxima_fase = "desconhecida"
@@ -559,16 +1575,28 @@ async def health():
         agentes_online = _agentes_online_from_payload(agentes_payload)
     except Exception:
         pass
+
+    neuronios_health = await _obter_saude_neuronios_cacheada(timeout_seconds=neuron_timeout_seconds)
+    neuronios = neuronios_health.get("neuronios", []) if isinstance(neuronios_health, dict) else []
+    neuronios_ok = int(neuronios_health.get("neuronios_ok", 0)) if isinstance(neuronios_health, dict) else 0
+    neuronios_total = int(neuronios_health.get("neuronios_total", len(NEURON_HEALTH_SPECS))) if isinstance(neuronios_health, dict) else len(NEURON_HEALTH_SPECS)
+    neuronios_status = neuronios_health.get("status", "degradado") if isinstance(neuronios_health, dict) else "degradado"
+
+    status_ok = neuronios_status == "ok"
     return {
-        "status": "vivo",
+        "status": "vivo" if status_ok else "degradado",
         "agente": "flynn",
         "subtipo": "clone_digital",
+        "status_operacional": "ok" if status_ok else "degradado",
         "fases_pendentes": fases_pendentes,
         "proxima_fase": proxima_fase,
         "ciclo_interval_seconds": cfg.get("interval_seconds", _DEFAULT_INTERVAL),
         "ciclo_enabled": cfg.get("enabled", True),
         "em_execucao": _estado_atual["em_execucao"],
         "agentes_online": agentes_online,
+        "neuronios_ok": neuronios_ok,
+        "neuronios_total": neuronios_total,
+        "neuronios": neuronios,
         "timestamp": datetime.now().isoformat(),
     }
 
@@ -597,33 +1625,239 @@ async def validar_saude_sistema(timeout_seconds: float = 5.0):
     }, status_code=500)
 
 
+@app.get("/cpf/keywords")
+async def cpf_keywords():
+    """Return the current CPF keyword catalog."""
+    return JSONResponse({"status": "ok", "catalogo": _cpf_keywords_catalog})
+
+
+@app.post("/cpf/keywords")
+async def adicionar_cpf_keywords(req: CpfKeywordAddRequest):
+    """Allow agents to add new keyword terms to the CPF catalog."""
+    global _cpf_keywords_catalog
+
+    novos = _adicionar_termos_catalogo(_cpf_keywords_catalog, req.categoria, req.termos)
+    _cpf_keywords_catalog = _normalizar_catalogo(_cpf_keywords_catalog)
+    _salvar_cpf_keywords_runtime(_cpf_keywords_catalog)
+    await _persistir_cpf_keywords_obsidian(_cpf_keywords_catalog, req.origem, novos, req.categoria)
+
+    return JSONResponse(
+        {
+            "status": "ok",
+            "categoria": req.categoria,
+            "termos_adicionados": novos,
+            "total_categoria": len(_cpf_keywords_catalog.get("categorias", {}).get(req.categoria, [])),
+            "catalogo": _cpf_keywords_catalog,
+        }
+    )
+
+
+@app.get("/monitor/travamentos")
+async def monitor_travamentos(
+    lookback_minutes: int = 30,
+    stall_minutes: int = 10,
+    interval_seconds: int = 30,
+):
+    """Executa o monitor de travamentos do fluxo Flynn -> Arquiteto -> Oráculo -> Zelador."""
+    resultado = await _executar_monitor_travamentos_cli(
+        lookback_minutes=lookback_minutes,
+        stall_minutes=stall_minutes,
+        interval_seconds=interval_seconds,
+        follow=False,
+    )
+    if resultado.get("status") in {"monitor_ausente", "monitor_timeout", "monitor_erro_execucao"}:
+        return JSONResponse({
+            "status": "erro_monitor",
+            "monitor": resultado,
+        }, status_code=500)
+
+    return JSONResponse({
+        "status": "ok" if resultado.get("ok") else "travamento_detectado",
+        "monitor": resultado,
+    })
+
+
+@app.get("/missao/classificar")
+async def classificar_missao(descricao: str):
+    """Classifica deterministicamente se a missão exige LLM."""
+    classificacao = await _classificar_missao_com_fallback(descricao)
+    workflow_candidates = [workflow_match_to_dict(match) for match in match_workflows(descricao, limit=5)]
+    return JSONResponse(
+        {
+            "status": "ok",
+            "classificacao": {
+                "mission_class": classificacao.mission_class,
+                "llm_required": classificacao.llm_required,
+                "required_neurons": classificacao.required_neurons,
+                "confidence": classificacao.confidence,
+                "score": classificacao.score,
+                "reason_codes": classificacao.reason_codes,
+            },
+            "workflow_candidates": workflow_candidates,
+        }
+    )
+
+
+@app.get("/workflows")
+async def listar_workflows(scope: str | None = None, workflow_class: str | None = None):
+    """Lista o catálogo formal de workflows do Nexus."""
+
+    workflows = list_workflows(scope=scope, workflow_class=workflow_class)
+    return JSONResponse(
+        {
+            "status": "ok",
+            "summary": workflow_catalog_summary(),
+            "workflows": [workflow_to_dict(workflow) for workflow in workflows],
+        }
+    )
+
+
+@app.get("/workflows/match")
+async def procurar_workflows(descricao: str, limit: int = 5):
+    """Retorna workflows candidatos a partir de texto livre."""
+
+    matches = [workflow_match_to_dict(match) for match in match_workflows(descricao, limit=limit)]
+    return JSONResponse(
+        {
+            "status": "ok",
+            "descricao": descricao,
+            "matches": matches,
+        }
+    )
+
+
 @app.post("/missao")
 async def receber_missao(req: MissaoRequest):
+    global _missao_em_execucao, _fila_missoes
+    
+    # Verificar se há missão em execução
     if not req.descricao or len(req.descricao.strip()) < 3:
         raise HTTPException(status_code=400, detail="Missão inválida.")
+    
+    async with _lock_missao:
+        # Se houver missão em execução, enfileirar a nova
+        if _missao_em_execucao is not None:
+            mid = f"ML-{len(_estado_atual['missoes'])+len(_fila_missoes)+1:03d}"
+            _fila_missoes.append({
+                "id": mid,
+                "descricao": req.descricao,
+                "tipo_acao": req.tipo_acao,
+                "destino": req.destino,
+                "comando": req.comando,
+                "script_nome": req.script_nome,
+                "script_conteudo": req.script_conteudo,
+                "auto_executar": req.auto_executar,
+            })
+            logger.info(
+                f"[Flynn] ⏳ Missão [{mid}] enfileirada (fila: {len(_fila_missoes)}). "
+                f"Aguardando conclusão de [{_missao_em_execucao}]"
+            )
+            _log_atividade(f"Missão enfileirada (posição {len(_fila_missoes)} na fila)")
+            return JSONResponse({
+                "status": "enfileirada",
+                "missao_id": mid,
+                "fila_posicao": len(_fila_missoes),
+                "missao_ativa": _missao_em_execucao,
+            }, status_code=202)
+        
+        # Nenhuma missão em execução: iniciar nova
+        mid = f"ML-{len(_estado_atual['missoes'])+1:03d}"
+        _missao_em_execucao = mid
 
     mid = f"ML-{len(_estado_atual['missoes'])+1:03d}"
-    logger.info(f"[Flynn] 📩 Nova missão recebida [{mid}]: '{req.descricao}'")
+    # Isola o output do modal por missão: evita misturar logs de NAs da execução anterior.
+    try:
+        from na_bus import clear as clear_na_bus
+        clear_na_bus()
+    except Exception:
+        pass
+
+    logger.info(f"[Flynn] 📩 Nova missão recebida [{mid}]: '{req.descricao}' [{_boot_tag()}]")
     _log_atividade(f"Missão [{mid}]: {req.descricao}")
     _registrar_missao(mid, req.descricao, "progress")
     _estado_atual["missao_atual"] = req.descricao
     _estado_atual["em_execucao"] = True
 
+    classificacao = await _classificar_missao_com_fallback(req.descricao)
+    missao_start_perf = time.perf_counter()
+
+    deterministic_fast_mode = (
+        classificacao.mission_class == "deterministica"
+        and not req.tipo_acao
+        and not req.destino
+        and not req.comando
+        and not req.script_nome
+        and not req.script_conteudo
+    )
+    neuronios_efetivos = ["na7", "na2", "na1"] if deterministic_fast_mode else list(classificacao.required_neurons)
+
+    # Log verboso: classificação determinística + neurônios a usar
+    logger.info(
+        "[Flynn] Classificação: class=%s | effective_neurons=%s | required_neurons=%s | confidence=%.2f | score=%d | codes=%s",
+        classificacao.mission_class,
+        ",".join(neuronios_efetivos),
+        ",".join(classificacao.required_neurons),
+        classificacao.confidence,
+        classificacao.score,
+        ",".join(classificacao.reason_codes),
+    )
+    _log_atividade(
+        f"Classificação: {classificacao.mission_class} | "
+        f"NAs efetivos: {', '.join(neuronios_efetivos)} | "
+        f"Confiança: {classificacao.confidence:.1%}"
+    )
+    if deterministic_fast_mode:
+        logger.info("[Flynn] Roteamento determinístico efetivo (fast-mode): na7,na2,na1")
+
     try:
-        resultado = await cpf_instance.executar(req.descricao)
-        _estado_atual["na_ativos"] = resultado.get("na_ativos", [])
+        resultado = await cpf_instance.executar(
+            req.descricao,
+            required_neurons=classificacao.required_neurons,
+            mission_class=classificacao.mission_class,
+            deterministic_fast_mode=deterministic_fast_mode,
+        )
+        _estado_atual["na_ativos"] = _ordenar_na_ativos(resultado.get("na_ativos", []))
         _estado_atual["em_execucao"] = False
         _estado_atual["ultimo_ciclo"] = datetime.now().isoformat()
-        plano = planear(
-            req.descricao,
-            resultado.get("resposta", ""),
-            humana=False,
-            tipo_acao=req.tipo_acao,
-            destino=req.destino,
-            comando=req.comando,
-            script_nome=req.script_nome,
-            script_conteudo=req.script_conteudo,
-        )
+        criar_agente_detectado = _deve_criar_agente(req.descricao, resultado.get("resposta", ""))
+        criar_programa_detectado = _deve_criar_programa(req.descricao, resultado.get("resposta", ""))
+
+        if (
+            classificacao.mission_class == "deterministica"
+            and not req.tipo_acao
+            and criar_agente_detectado
+        ):
+            plano = ActionPlan(
+                tipo="delegar",
+                destino="arquiteto",
+                motivo="missão determinística com intenção de criação de agente",
+            )
+        elif (
+            classificacao.mission_class == "deterministica"
+            and not req.tipo_acao
+            and criar_programa_detectado
+        ):
+            plano = ActionPlan(
+                tipo="delegar",
+                destino="dem",
+                motivo="missão determinística com intenção de criação de programa",
+            )
+        elif classificacao.mission_class == "deterministica" and not req.tipo_acao:
+            plano = ActionPlan(
+                tipo="nenhuma",
+                motivo="missão determinística sem ação explícita; execução operacional ignorada",
+            )
+        else:
+            plano = planear(
+                req.descricao,
+                resultado.get("resposta", ""),
+                humana=False,
+                tipo_acao=req.tipo_acao,
+                destino=req.destino,
+                comando=req.comando,
+                script_nome=req.script_nome,
+                script_conteudo=req.script_conteudo,
+            )
 
         acao_executada = None
         if req.auto_executar is not False:
@@ -715,35 +1949,124 @@ async def receber_missao(req: MissaoRequest):
                 "motivo": plano.motivo or "nenhuma ação operacional aplicável",
             }
 
-        _log_atividade(f"Missão [{mid}] concluída. NAs: {resultado.get('na_ativos',[])}. Tokens: {resultado.get('tokens_cpf',0)}")
+        if (
+            classificacao.mission_class == "deterministica"
+            and deterministic_fast_mode
+            and _missao_observabilidade(req.descricao.lower())
+            and acao_executada.get("status") == "nao_executada"
+        ):
+            acao_executada = await _executar_checagem_observabilidade_sync()
+
+        tempo_total_ms = int((time.perf_counter() - missao_start_perf) * 1000)
+        na_ativos_ordenados = _ordenar_na_ativos(resultado.get("na_ativos", []))
+        _log_atividade(f"Missão [{mid}] concluída. NAs: {na_ativos_ordenados}. Tokens: {resultado.get('tokens_cpf',0)}")
         # Captura outputs individuais dos NAs do bus para o modal de detalhes
         from na_bus import get_na_log
         na_outs = {n: get_na_log(n) for n in ["na1","na2","na3","na4","na5","na6","na7","na8"]}
         _registrar_missao(
             mid, req.descricao, "completed",
-            obs=f"NAs: {','.join(resultado.get('na_ativos',[]))}",
+            obs=f"NAs: {','.join(na_ativos_ordenados)}",
             resposta=resultado.get("resposta", ""),
-            na_ativos=resultado.get("na_ativos", []),
+            na_ativos=na_ativos_ordenados,
             na_outputs=na_outs,
             tokens=resultado.get("tokens_cpf", 0),
+            tempo_total_ms=tempo_total_ms,
+            classificacao={
+                "mission_class": classificacao.mission_class,
+                "llm_required": classificacao.llm_required,
+                "confidence": classificacao.confidence,
+            },
+            execucao=acao_executada,
         )
-        logger.info(f"[Flynn] ✅ Missão [{mid}] concluída. Tokens: {resultado.get('tokens_cpf',0)}")
+        token_usage = _token_usage_info(resultado)
+        token_meta = _token_info(resultado.get("tokens_cpf", 0))
+        logger.info(
+            "[Flynn] ✅ Missão [%s] concluída. Tempo: %sms. Tokens: %s (prompt=%s completion=%s origem=%s)",
+            mid,
+            tempo_total_ms,
+            resultado.get("tokens_cpf", 0),
+            token_usage.get("prompt_tokens", 0),
+            token_usage.get("completion_tokens", 0),
+            token_meta.get("origem", "desconhecida"),
+        )
+        _log_atividade(f"Missão [{mid}] tempo total: {tempo_total_ms}ms")
         _salvar_missoes()
+        _registrar_ultima_execucao(
+            {
+                "status": "sucesso",
+                "missao_id": mid,
+                "resposta": resultado.get("resposta", ""),
+                "na_ativos": na_ativos_ordenados,
+                "proxima_fase": resultado.get("proxima_fase", ""),
+                "infra_status": resultado.get("infra_status", ""),
+                "tokens": resultado.get("tokens_cpf", 0),
+                "tempo_total_ms": tempo_total_ms,
+                "tokens_info": _token_info(resultado.get("tokens_cpf", 0)),
+                "tokens_breakdown": _token_usage_info(resultado),
+                "classificacao": {
+                    "mission_class": classificacao.mission_class,
+                    "llm_required": classificacao.llm_required,
+                    "required_neurons": classificacao.required_neurons,
+                    "effective_neurons": neuronios_efetivos,
+                    "confidence": classificacao.confidence,
+                    "score": classificacao.score,
+                    "reason_codes": classificacao.reason_codes,
+                },
+                "acao_planejada": plano.as_dict(),
+                "acao_executada": acao_executada,
+                "execucao": acao_executada,
+            }
+        )
+        
+        # Marcar missão como concluída e processar próxima da fila
+        async with _lock_missao:
+            _missao_em_execucao = None
+            if _fila_missoes:
+                proxima = _fila_missoes.pop(0)
+                logger.info(
+                    f"[Flynn] ▶️ Próxima missão da fila liberada: [{proxima['id']}] "
+                    f"({len(_fila_missoes)} ainda aguardando). Cliente deve reenqueuear."
+                )
+                _log_atividade(f"Próxima missão na fila: [{proxima['id']}]")
+        
         return JSONResponse({
             "status": "sucesso",
             "missao_id": mid,
             "resposta": resultado.get("resposta", ""),
-            "na_ativos": resultado.get("na_ativos", []),
+            "na_ativos": na_ativos_ordenados,
             "proxima_fase": resultado.get("proxima_fase", ""),
             "infra_status": resultado.get("infra_status", ""),
             "tokens": resultado.get("tokens_cpf", 0),
+            "tempo_total_ms": tempo_total_ms,
+            "tokens_info": _token_info(resultado.get("tokens_cpf", 0)),
+            "tokens_breakdown": _token_usage_info(resultado),
+            "classificacao": {
+                "mission_class": classificacao.mission_class,
+                "llm_required": classificacao.llm_required,
+                "required_neurons": classificacao.required_neurons,
+                "effective_neurons": neuronios_efetivos,
+                "confidence": classificacao.confidence,
+                "score": classificacao.score,
+                "reason_codes": classificacao.reason_codes,
+            },
             "acao_planejada": plano.as_dict(),
             "acao_executada": acao_executada,
+            "execucao": acao_executada,
         })
     except Exception as e:
+        async with _lock_missao:
+            _missao_em_execucao = None
         _estado_atual["em_execucao"] = False
         _registrar_missao(mid, req.descricao, "error", str(e))
         _salvar_missoes()
+        _registrar_ultima_execucao(
+            {
+                "status": "erro",
+                "missao_id": mid,
+                "erro": str(e),
+                "descricao": req.descricao,
+            }
+        )
         logger.error(f"[Flynn] ❌ Erro na missão [{mid}]: {e}", exc_info=True)
         raise HTTPException(status_code=500, detail=str(e))
 
@@ -767,7 +2090,7 @@ async def ciclo_consciencia():
         return JSONResponse({
             "status": "ciclo_concluido",
             "decisoes": resultado.get("resposta", ""),
-            "na_ativos": resultado.get("na_ativos", []),
+            "na_ativos": _ordenar_na_ativos(resultado.get("na_ativos", [])),
             "proxima_fase": resultado.get("proxima_fase", ""),
             "infra_status": resultado.get("infra_status", ""),
             "timestamp": datetime.now().isoformat(),
@@ -783,6 +2106,7 @@ async def estado_atual():
     from na_bus import get_running
     return JSONResponse({
         **_estado_atual,
+        "na_ativos": _ordenar_na_ativos(_estado_atual.get("na_ativos", [])),
         "na_correndo": get_running(),
         "checkpoint_disponivel": ckpt.existe(),
         "checkpoint_missao": (ckpt.carregar() or {}).get("missao", "") if ckpt.existe() else "",
@@ -806,7 +2130,7 @@ async def pausar_atividade():
         missao=missao,
         estado={"proxima_fase": _estado_atual.get("proxima_fase", "")},
         progresso=progresso,
-        na_ativos=_estado_atual.get("na_ativos", []),
+        na_ativos=_ordenar_na_ativos(_estado_atual.get("na_ativos", [])),
     )
     _log_atividade(f"⏸ Atividade pausada por Delphus. Checkpoint salvo.")
     logger.info(f"[Flynn] ⏸ Pausado por Delphus. Checkpoint: '{missao}'")
@@ -857,6 +2181,19 @@ async def ver_log():
     return JSONResponse({
         "atividade_recente": _estado_atual.get("atividade_recente", []),
         "missoes": _estado_atual.get("missoes", []),
+        "timestamp": datetime.now().isoformat(),
+    })
+
+
+@app.post("/missoes/limpar")
+async def limpar_missoes():
+    """Limpa o histórico de missões usado pela tabela do painel."""
+    _estado_atual["missoes"] = []
+    _salvar_missoes()
+    _log_atividade("Histórico de missões limpo por Delphus.")
+    return JSONResponse({
+        "status": "ok",
+        "message": "Histórico de missões limpo.",
         "timestamp": datetime.now().isoformat(),
     })
 
@@ -960,6 +2297,8 @@ async def executar_host(req: HostExecRequest):
         )
     except PermissionError as e:
         raise HTTPException(status_code=403, detail=str(e))
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
@@ -974,6 +2313,15 @@ async def ver_disco():
         raise HTTPException(status_code=404, detail="Disco nao encontrado.")
     with open(disc_path, encoding="utf-8") as f:
         return JSONResponse(yaml.safe_load(f))
+
+
+@app.get("/ultima-execucao")
+async def ultima_execucao():
+    """Returns the latest mission execution snapshot for quick audit."""
+
+    if not _ultima_execucao:
+        raise HTTPException(status_code=404, detail="Nenhuma execução registrada.")
+    return JSONResponse(_ultima_execucao)
 
 
 @app.put("/disc/fases-concluidas")
@@ -1005,7 +2353,7 @@ async def ver_roadmap():
         "Fase 5": ["Bootstrap automático ao iniciar Docker", "Conectar todos os Fundadores ao Egregor", "Oráculo validando trajetórias em ciclos", "DEM orquestrando fluxo entre Fundadores"],
         "Fase 6": ["Flynn envia spec ao Arquiteto via /missao", "Arquiteto gera DNA + código + Dockerfile", "Zelador constrói imagem via Docker socket", "Novo agente integrado ao Egregor automaticamente"],
         "Fase 7": ["Árbitro julga disputas entre CPFs", "LLM A vs LLM B — vence quem gera mais legado", "DNA vencedor herda ciclos do perdedor", "Evolução registrada no Obsidian"],
-        "Fase 8": ["Criar estrutura de Vila (grupo de 4-8 agentes)", "Cada vila tem Egregora própria", "Vilas competem por missões do Demiurgo", "Vilas de Negócio geram receita autônoma"],
+        "Fase 8": ["Criar estrutura de Vila (grupo de 4-8 agentes)", "Cada vila tem Egregora própria", "Vilas competem por missões do Delphus", "Vilas de Negócio geram receita autônoma"],
     }
 
     def _get_plano(fase_str: str) -> list:
@@ -1066,4 +2414,5 @@ async def get_missao_detalhe(missao_id: str):
 
 
 if __name__ == "__main__":
-    uvicorn.run(app, host="0.0.0.0", port=int(os.getenv("FLYNN_PORT", "8090")))
+    access_log_enabled = os.getenv("NEXUS_UVICORN_ACCESS_LOG", "false").strip().lower() in {"1", "true", "yes", "on"}
+    uvicorn.run(app, host="0.0.0.0", port=int(os.getenv("FLYNN_PORT", "8090")), access_log=access_log_enabled)

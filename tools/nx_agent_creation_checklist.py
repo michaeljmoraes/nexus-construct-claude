@@ -106,6 +106,8 @@ def _request_json(url: str, method: str = "GET", body: dict[str, Any] | None = N
 def check_health(agent: str, timeout: float) -> CheckResult:
     base = BASE_URLS[agent].rstrip("/")
     endpoint = "/health"
+    if agent == "flynn":
+        endpoint = "/health?neuron_timeout_seconds=1.0"
     status, payload, raw = _request_json(f"{base}{endpoint}", timeout=timeout)
     ok = status == 200
     details = f"{agent} {endpoint} -> {status}"
@@ -120,13 +122,22 @@ def check_health(agent: str, timeout: float) -> CheckResult:
 
 def check_endpoint_presence(agent: str, path: str, timeout: float) -> CheckResult:
     base = BASE_URLS[agent].rstrip("/")
-    status, _payload, raw = _request_json(f"{base}{path}", method="OPTIONS", timeout=timeout)
+    status, payload, raw = _request_json(f"{base}/openapi.json", method="GET", timeout=timeout)
+    if status == 200 and isinstance(payload, dict):
+        paths = payload.get("paths", {})
+        if isinstance(paths, dict):
+            normalized = path if path.startswith("/") else f"/{path}"
+            exists = normalized in paths
+            return CheckResult(
+                check=f"endpoint:{agent}{path}",
+                ok=exists,
+                details=f"{agent} OPENAPI {normalized} -> {'encontrado' if exists else 'ausente'}",
+            )
 
-    ok = status in {200, 204, 400, 401, 403, 405, 422}
-    details = f"{agent} OPTIONS {path} -> {status}"
-    if not ok and raw:
+    details = f"{agent} OPENAPI /openapi.json -> {status}"
+    if raw:
         details += f" | erro={raw[:180]}"
-    return CheckResult(check=f"endpoint:{agent}{path}", ok=ok, details=details)
+    return CheckResult(check=f"endpoint:{agent}{path}", ok=False, details=details)
 
 
 def check_oraculo_purpose(nome: str, proposito: str, contexto: str, timeout: float) -> CheckResult:

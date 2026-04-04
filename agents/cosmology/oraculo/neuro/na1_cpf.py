@@ -3,9 +3,25 @@ NA1 - CPF da Oráculo.
 Integra inputs de todos os NAs para validar propósitos e prever trajetórias.
 """
 import logging
+import os
 from openai import AsyncOpenAI
 
 logger = logging.getLogger(__name__)
+
+
+def _select_model(model_name: str) -> str:
+    """Map aliases to Ollama model names when running local direct mode."""
+    if os.getenv("FLYNN_USE_OLLAMA_DIRECT", "true").strip().lower() in {"1", "true", "yes", "on"}:
+        alias_map = {
+            "mistral-local": "mistral:7b",
+            "deepseek-coder-local": "deepseek-coder:6.7b",
+            "qwen-local": "qwen2.5:7b",
+            "phi3-local": "phi3:mini",
+            "na-fast": os.getenv("FLYNN_FAST_MODEL", "qwen2.5:7b"),
+            "flynn-primary": os.getenv("FLYNN_NA1_MODEL", "qwen2.5:7b"),
+        }
+        return alias_map.get(model_name, model_name)
+    return model_name
 
 SYSTEM_PROMPT = """Você é a Oráculo — validadora de propósitos da civilização Nexus Construct.
 
@@ -63,7 +79,7 @@ async def integrate(state: dict, llm_client: AsyncOpenAI, dna: dict) -> dict:
 
     try:
         response = await llm_client.chat.completions.create(
-            model=dna.get("cpf_modelo_inicial", "mistral-local"),
+            model=_select_model(str(dna.get("cpf_modelo_inicial", "mistral-local"))),
             messages=[
                 {"role": "system", "content": SYSTEM_PROMPT},
                 {"role": "user", "content": contexto},

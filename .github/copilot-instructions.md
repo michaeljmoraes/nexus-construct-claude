@@ -14,6 +14,13 @@ Você está no projeto **Nexus Construct** (civilização de agentes IA). Seu pa
 - Segredos, tokens e chaves de provider devem ficar em `.env`/variáveis de ambiente; não deixe valores literais em Python, YAML ou JSON de código.
 - Se a tarefa envolver volume alto de dados, gere uma ferramenta local em `scripts/temp_tools/` e resuma o resultado.
 - Registre ferramentas geradas ou reutilizadas em `infra/toolbox.md` para reuso posterior.
+- Para inferência local, prefira Ollama direto quando não houver necessidade real de roteamento multi-provider.
+- Considere `qwen2.5:7b` o baseline local atual; `deepseek-coder:6.7b` é mais adequado para código, mas mais lento; `mistral:7b` e `phi3:mini` podem ter latência maior neste ambiente.
+- Ao validar modelos locais, sempre medir a diferença entre cold start e warm start antes de decidir que o modelo é lento.
+- Não reintroduza dependência de LiteLLM para o fluxo local se a necessidade atual for apenas Ollama local.
+- Em modo local do Flynn (`FLYNN_USE_OLLAMA_DIRECT=true`), tratar LiteLLM como opcional para o fluxo de missão e diagnóstico.
+- A contagem de tokens em Ollama local é telemetria de uso (prompt/completion/total), não custo financeiro.
+- Após rebuild de containers, aguardar readiness com polling de `GET /health` antes de chamar `POST /missao` para evitar erros transitórios de conexão fechada.
 
 ### Padrões vigentes do Nexus
 - Operador oficial: Delphus.
@@ -66,6 +73,8 @@ Antes de editar qualquer coisa, siga este checklist mental:
 - Em agentes com memória Obsidian, respeitar `OBSIDIAN_VAULT_PATH=/vault`.
 - Em integrações de mundo, respeitar `WORLD_HTTP_URL=http://nexus-world:8200`.
 - Não substituir nem “corrigir automaticamente” estratégias de provider/key switching já existentes.
+- **Sempre executar deploy Docker após alterações em runtime**: qualquer mudança em `agents/` (fundadores, pessoas, programas), `shared/` consumido por containers, `infra/docker-compose*.yml` ou Dockerfiles exige `docker compose up -d --build` no(s) stack(s) afetado(s) antes de validar endpoint/fluxo.
+- **Nunca validar endpoint com código não publicado no container**: primeiro rebuild/redeploy, depois `GET /health` e só então testes funcionais do fluxo.
 
 ### Lição persistida — DNA Lab materialização (2026-04-03)
 - Separar claramente **criação** de **implantação**:
@@ -106,6 +115,12 @@ Antes de editar qualquer coisa, siga este checklist mental:
 	2. `GET /health` 200
 	3. entrada atualizada no compose canônico e no registry
 
+	### Lição persistida — Flynn/Ollama e delegação canônica (2026-04-03)
+	- `infra-ollama-pull` e `infra-ollama-warmup` são serviços one-shot de bootstrap; `Exited (0)` é esperado.
+	- Serviço obrigatório de runtime para inferência local: `infra-ollama` saudável.
+	- Delegação operacional do Flynn deve usar contrato canônico `POST /missao`; garantir suporte no Zelador para evitar `404`.
+	- Em missões determinísticas, registrar no retorno `tokens_info` e `tokens_breakdown` para auditoria de variação de tokens.
+
 ## Mapa rápido do sistema
 - `agents/cosmology/*`: fundadores (FastAPI + LangGraph + DNA + neuro NA1..NA7)
 - `agents/system/*`: programas de sistema (FastAPI direto, sem CPF)
@@ -119,8 +134,9 @@ Antes de editar qualquer coisa, siga este checklist mental:
 1. Entender o pedido do usuário e delimitar escopo mínimo.
 2. Ler os arquivos diretamente impactados.
 3. Implementar somente o necessário, preservando estilo existente.
-4. Validar com checagens locais específicas (teste/lint/build do módulo alterado).
-5. Responder com resumo curto: o que mudou, onde mudou, como validar.
+4. Se houver alteração de runtime em agentes/programas/fundadores/infra, executar deploy Docker (`up -d --build`) do stack afetado.
+5. Validar com checagens locais específicas (teste/lint/build do módulo alterado + `GET /health` pós-deploy).
+6. Responder com resumo curto: o que mudou, onde mudou, como validar.
 
 ## Catálogo de responsabilidade por camada
 - `agents/cosmology/*`: fundadores com CPF/LangGraph e neuroagentes.

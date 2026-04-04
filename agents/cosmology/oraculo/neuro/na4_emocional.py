@@ -5,9 +5,24 @@ Ativado apenas se qe_nivel != 'baixo'. Oráculo tem QE alto — sempre ativo.
 Empatia, tom emocional, impacto sobre o agente avaliado.
 """
 import logging
+import os
 from openai import AsyncOpenAI
 
 logger = logging.getLogger(__name__)
+
+
+def _select_model(model_name: str) -> str:
+    """Map aliases to Ollama model names when running local direct mode."""
+    if os.getenv("FLYNN_USE_OLLAMA_DIRECT", "true").strip().lower() in {"1", "true", "yes", "on"}:
+        alias_map = {
+            "mistral-local": "mistral:7b",
+            "deepseek-coder-local": "deepseek-coder:6.7b",
+            "qwen-local": "qwen2.5:7b",
+            "phi3-local": "phi3:mini",
+            "na-fast": os.getenv("FLYNN_FAST_MODEL", "qwen2.5:7b"),
+        }
+        return alias_map.get(model_name, model_name)
+    return model_name
 
 SYSTEM_PROMPT = """Você é o NA4-Emocional da Oráculo — o sensor de impacto e ressonância dos propósitos.
 A Oráculo tem QE altíssimo e compreende o impacto de validar ou rejeitar um propósito.
@@ -29,7 +44,7 @@ async def process(state: dict, llm_client: AsyncOpenAI, qe_nivel: str = "alto") 
 
     try:
         response = await llm_client.chat.completions.create(
-            model="qwen-local",
+            model=_select_model("qwen-local"),
             messages=[
                 {"role": "system", "content": SYSTEM_PROMPT},
                 {"role": "user", "content": f"Missão: {missao}"},

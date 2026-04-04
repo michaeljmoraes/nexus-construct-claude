@@ -112,6 +112,21 @@ async def api_zelador_health():
     return JSONResponse(await _proxy_zelador("/health"))
 
 
+@panel_app.get("/api/monitor/travamentos")
+async def api_monitor_travamentos(
+    lookback_minutes: int = 30,
+    stall_minutes: int = 10,
+    interval_seconds: int = 30,
+):
+    return JSONResponse(
+        await _proxy(
+            "get",
+            f"/monitor/travamentos?lookback_minutes={lookback_minutes}&stall_minutes={stall_minutes}&interval_seconds={interval_seconds}",
+            timeout=70.0,
+        )
+    )
+
+
 @panel_app.get("/api/neuronios/feed")
 async def api_neuronios_feed():
     return JSONResponse(await _proxy("get", "/neuronios/feed"))
@@ -120,3 +135,8 @@ async def api_neuronios_feed():
 @panel_app.get("/api/missao/{missao_id}")
 async def api_missao_detalhe(missao_id: str):
     return JSONResponse(await _proxy("get", f"/missao/{missao_id}"))
+
+
+@panel_app.post("/api/missoes/limpar")
+async def api_missoes_limpar():
+    return JSONResponse(await _proxy("post", "/missoes/limpar"))

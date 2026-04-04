@@ -1,0 +1,24 @@
+version: "1.0"
+rotinas:
+  deterministica:
+    keywords:
+      - health
+      - saude
+      - status
+      - infra
+      - container
+      - servico
+      - agentes
+      - host
+      - comando
+    pipeline: fast-path
+  cognitiva:
+    keywords:
+      - estrategia
+      - analisar
+      - prever
+      - otimizar
+    pipeline: analise-controlada
+  ambigua:
+    keywords: []
+    pipeline: analise-controlada

@@ -48,10 +48,10 @@ class CPF:
         self.qdrant = qdrant_client
         self.langfuse = langfuse
 
-        litellm_url = os.getenv("LITELLM_URL", "http://localhost:4000")
+        litellm_url = os.getenv("NEXUS_LITELLM_URL", os.getenv("LITELLM_URL", "http://host.docker.internal:11434")).rstrip("/")
         founder_key = os.getenv("NEXUS_FOUNDER_KEY", "")
 
-        self.llm = AsyncOpenAI(api_key=founder_key, base_url=litellm_url)
+        self.llm = AsyncOpenAI(api_key=founder_key, base_url=litellm_url if litellm_url.endswith("/v1") else f"{litellm_url}/v1")
         self.world = WorldBridge("oraculo")
         self.graph = self._build_graph()
 

@@ -5,6 +5,7 @@ Ativado apenas se qe_nivel != 'baixo'. Story tem QE alto — sempre ativo.
 Empatia, tom emocional, conexão com audiência.
 """
 import logging
+import os
 from openai import AsyncOpenAI
 from na_bus import na_log, na_start, na_done
 
@@ -32,8 +33,12 @@ async def process(state: dict, llm_client: AsyncOpenAI, qe_nivel: str = "alto") 
     na_start("na4")
     na_log("na4", "♥ Calibração emocional iniciada...")
     try:
+        model_name = "na-fast"
+        if os.getenv("FLYNN_USE_OLLAMA_DIRECT", "true").strip().lower() in {"1", "true", "yes", "on"}:
+            model_name = os.getenv("FLYNN_FAST_MODEL", "qwen2.5:7b")
+
         response = await llm_client.chat.completions.create(
-            model="na-fast",
+            model=model_name,
             messages=[
                 {"role": "system", "content": SYSTEM_PROMPT},
                 {"role": "user", "content": f"Missão: {missao}"},

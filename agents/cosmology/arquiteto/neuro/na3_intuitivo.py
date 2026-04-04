@@ -3,6 +3,7 @@ NA3 - Intuitivo do Arquiteto.
 Modelo: mistral-local. Intuição sobre design e padrões de agentes.
 """
 import logging
+import os
 from openai import AsyncOpenAI
 
 logger = logging.getLogger(__name__)
@@ -13,6 +14,22 @@ Foco em: fit cultural com a civilização, riscos de design, oportunidades não 
 Seja criativo mas sucinto. 2-3 frases máximo."""
 
 
+
+
+def _resolver_modelo_local(modelo_alias: str) -> str:
+    if os.getenv("ARQUITETO_USE_OLLAMA_DIRECT", "true").strip().lower() not in {"1", "true", "yes", "on"}:
+        return modelo_alias
+
+    alias_map = {
+        "mistral-local": "mistral:7b",
+        "deepseek-coder-local": "deepseek-coder:6.7b",
+        "qwen-local": "qwen2.5:7b",
+        "phi3-local": "phi3:mini",
+        "na-fast": os.getenv("ARQUITETO_FAST_MODEL", "qwen2.5:7b"),
+    }
+    return alias_map.get(modelo_alias, modelo_alias)
+
+
 async def process(state: dict, llm_client: AsyncOpenAI) -> dict:
     if state.get("modo_defensivo"):
         state["na3_output"] = ""
@@ -21,8 +38,9 @@ async def process(state: dict, llm_client: AsyncOpenAI) -> dict:
     missao = state.get("missao", "")
 
     try:
+        model_name = _resolver_modelo_local("mistral-local")
         response = await llm_client.chat.completions.create(
-            model="mistral-local",
+            model=model_name,
             messages=[
                 {"role": "system", "content": SYSTEM_PROMPT},
                 {"role": "user", "content": f"Missão de design: {missao}"},

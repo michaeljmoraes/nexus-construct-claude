@@ -4,6 +4,7 @@ Modelo: mistral-local via LiteLLM. Velocidade < 2s. Custo: $0.
 Pensamento lateral, padrões invisíveis, conexões criativas inesperadas.
 """
 import logging
+import os
 from openai import AsyncOpenAI
 from na_bus import na_log, na_start, na_done
 
@@ -30,8 +31,12 @@ async def process(state: dict, llm_client: AsyncOpenAI) -> dict:
     na_start("na3")
     na_log("na3", "✦ Detecção de padrões iniciada...")
     try:
+        model_name = "na-fast"
+        if os.getenv("FLYNN_USE_OLLAMA_DIRECT", "true").strip().lower() in {"1", "true", "yes", "on"}:
+            model_name = os.getenv("FLYNN_FAST_MODEL", "qwen2.5:7b")
+
         response = await llm_client.chat.completions.create(
-            model="na-fast",
+            model=model_name,
             messages=[
                 {"role": "system", "content": SYSTEM_PROMPT},
                 {"role": "user", "content": f"Missão: {missao}"},

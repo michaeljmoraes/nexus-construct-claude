@@ -1,23 +1,28 @@
+"""API REST do Deus Ex Machina — FastAPI na porta 8114.
+Fundador 4: governança dos Programas com baseline operacional sincronizado.
 """
-API REST do Deus Ex Machina — FastAPI na porta 8114.
-Fundador 4: CEO dos Programas Agentes. Governa, não executa.
-"""
+from __future__ import annotations
+
+import asyncio
 import logging
 import os
 import sys
+import time
 from contextlib import asynccontextmanager
+from copy import deepcopy
 from datetime import datetime
 from pathlib import Path
-from typing import Optional
+from typing import Any, Optional
+from uuid import uuid4
 
 import httpx
 import yaml
 from dotenv import load_dotenv
-from fastapi import FastAPI, HTTPException
+from fastapi import BackgroundTasks, FastAPI, HTTPException
 from fastapi.responses import JSONResponse
+from langfuse import Langfuse
 from pydantic import BaseModel
 from qdrant_client import QdrantClient
-from langfuse import Langfuse
 
 project_root = Path(__file__).parent.parent.parent.parent
 load_dotenv(project_root / ".env")
@@ -25,71 +30,65 @@ load_dotenv(project_root / ".env")
 sys.path.insert(0, str(Path(__file__).parent))
 
 from cpf import CPF
+from host_exec import exec_enabled as host_exec_enabled, executar_comando as executar_comando_host
 from neuro import na5_memoria
 
-logging.basicConfig(
-    level=os.getenv("NEXUS_LOG_LEVEL", "INFO"),
-    format="%(asctime)s [%(name)s] %(levelname)s: %(message)s",
-)
 logger = logging.getLogger("dem.api")
-
-dna: dict = {}
-cpf_instance: CPF = None
-qdrant_client: QdrantClient = None
-
-# Registro de Programas sob governança do DEM
-PROGRAMAS: dict = {}
+logger.setLevel(os.getenv("NEXUS_LOG_LEVEL", "INFO"))
 
 
-@asynccontextmanager
-async def lifespan(app: FastAPI):
-    global dna, cpf_instance, qdrant_client, PROGRAMAS
+class _DuplicateLogFilter(logging.Filter):
+    """Suppress identical log records emitted in a short time window."""
 
-    logger.info("🤖 Deus Ex Machina inicializando — soberano dos Programas.")
+    def __init__(self, window_seconds: float = 1.0) -> None:
+        super().__init__()
+        self.window_seconds = window_seconds
+        self._seen: dict[tuple[int, str], float] = {}
 
-    dna_path = Path(__file__).parent / "dna.yaml"
-    with open(dna_path, "r", encoding="utf-8") as f:
-        dna = yaml.safe_load(f)
-
-    # Inicializar registro de programas do DNA
-    for categoria, lista in dna.get("programas_subordinados", {}).items():
-        for nome in lista:
-            PROGRAMAS[nome] = {
-                "categoria": categoria,
-                "status": "aguardando",
-                "url": None,
-                "ultima_checagem": None,
-            }
-
-    qdrant_host = os.getenv("QDRANT_HOST", "http://localhost:6333")
-    qdrant_client = QdrantClient(url=qdrant_host, timeout=10)
-    na5_memoria.ensure_collection(qdrant_client)
-
-    langfuse = None
-    pk = os.getenv("LANGFUSE_PUBLIC_KEY", "")
-    sk = os.getenv("LANGFUSE_SECRET_KEY", "")
-    host = os.getenv("LANGFUSE_HOST", "https://us.cloud.langfuse.com")
-    if pk and sk:
-        langfuse = Langfuse(public_key=pk, secret_key=sk, host=host)
-
-    cpf_instance = CPF(dna, qdrant_client, langfuse)
-    logger.info(f"✅ DEM ativo. {len(PROGRAMAS)} Programas registrados aguardando nascimento.")
-
-    yield
-
-    logger.info("Deus Ex Machina desligando.")
+    def filter(self, record: logging.LogRecord) -> bool:
+        now = time.monotonic()
+        rendered = record.getMessage()
+        key = (record.levelno, rendered)
+        previous = self._seen.get(key)
+        self._seen[key] = now
+        if previous is None:
+            return True
+        return (now - previous) > self.window_seconds
 
 
-app = FastAPI(
-    title="Deus Ex Machina — Nexus Construct",
-    description="Fundador 4: CEO dos Programas Agentes.",
-    version="1.0.0",
-    lifespan=lifespan,
-)
+_dedup_filter = _DuplicateLogFilter(window_seconds=1.0)
+if not logger.handlers:
+    _handler = logging.StreamHandler(stream=sys.stdout)
+    _handler.setFormatter(logging.Formatter("%(asctime)s [%(name)s] %(levelname)s: %(message)s"))
+    _handler.addFilter(_dedup_filter)
+    logger.addHandler(_handler)
+else:
+    for _handler in logger.handlers:
+        _handler.addFilter(_dedup_filter)
+logger.propagate = False
+
+
+dna: dict[str, Any] = {}
+cpf_instance: CPF | None = None
+qdrant_client: QdrantClient | None = None
+
+PROGRAMAS: dict[str, dict[str, Any]] = {}
+disco_operacional: dict[str, Any] = {}
+playbook_local: dict[str, Any] = {}
+ultima_execucao: dict[str, Any] = {}
+missoes_estado: dict[str, dict[str, Any]] = {}
+_missao_lock = asyncio.Lock()
+
+DISC_PATH = Path(__file__).parent / "disc.yaml"
+PLAYBOOK_PATH = Path(__file__).parent / "playbook_local.yaml"
 
 
 class MissaoRequest(BaseModel):
     descricao: str
+    executar_async: bool = False
+    comando: str | list[str] | None = None
+    cwd: str | None = None
+    timeout_seconds: int = 30
 
 
 class PropositoRequest(BaseModel):
@@ -104,13 +103,342 @@ class ConflitRequest(BaseModel):
     descricao_conflito: str
 
 
-class AlertaOracuoRequest(BaseModel):
+class AlertaOraculoRequest(BaseModel):
     agente: str
     tipo_alerta: str
     descricao: str
     severidade: str = "medio"
     origem: str = "oraculo"
     timestamp: Optional[str] = None
+
+
+class HostExecRequest(BaseModel):
+    comando: str | list[str]
+    cwd: str | None = None
+    timeout_seconds: int = 30
+
+
+def _log_moldura(etapa: str, itens: list[str]) -> None:
+    logger.info("┏━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓")
+    logger.info(f"┃ {etapa}")
+    for item in itens:
+        logger.info(f"┃ {item}")
+    logger.info("┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛")
+
+
+def _default_disc() -> dict[str, Any]:
+    return {
+        "schema_version": "1.0",
+        "agente": "deus_ex_machina",
+        "classe": "founder",
+        "dominio": "program_governance",
+        "identidade": {
+            "essencia": "Soberano dos Programas Agentes e guardião da governança operacional.",
+            "tom": "Estratégico, direto e verificável.",
+        },
+        "missao_primaria": {
+            "descricao": "Governar Programas, mediar conflitos e garantir continuidade operacional.",
+            "responsabilidades": [
+                "programas_status",
+                "delegacao_programas",
+                "mediacao_conflitos",
+                "relatorio_neo",
+            ],
+        },
+        "runtime": {
+            "preferencia": "local",
+            "baseline_modelo_local": "qwen2.5:7b",
+        },
+        "observabilidade": {
+            "telemetria_minima": [
+                "tempo_total_ms",
+                "tokens_info",
+                "tokens_breakdown",
+                "classificacao",
+                "workflow_candidates",
+            ]
+        },
+    }
+
+
+def _default_playbook() -> dict[str, Any]:
+    return {
+        "version": "1.0",
+        "rotinas": {
+            "deterministica": {
+                "keywords": ["status", "health", "programa", "programas", "governanca", "governança", "auditoria"],
+                "pipeline": "fast-path",
+            },
+            "cognitiva": {
+                "keywords": ["mediar", "conflito", "estrategia", "estratégia", "propor", "avaliar", "relatorio", "relatório"],
+                "pipeline": "cpf-completo",
+            },
+            "ambigua": {
+                "keywords": [],
+                "pipeline": "cpf-completo",
+            },
+        },
+    }
+
+
+def _carregar_yaml_com_autoheal(path: Path, fallback: dict[str, Any]) -> dict[str, Any]:
+    if not path.exists():
+        path.write_text(yaml.safe_dump(fallback, allow_unicode=True, sort_keys=False), encoding="utf-8")
+        return deepcopy(fallback)
+    try:
+        loaded = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+        if not isinstance(loaded, dict):
+            raise ValueError("YAML deve ser objeto")
+        return loaded
+    except Exception as exc:
+        logger.warning("[dem.api] Auto-heal ativado para %s: %s", path.name, exc)
+        path.write_text(yaml.safe_dump(fallback, allow_unicode=True, sort_keys=False), encoding="utf-8")
+        return deepcopy(fallback)
+
+
+def _classificar_missao(descricao: str) -> dict[str, Any]:
+    texto = (descricao or "").strip().lower()
+    if not texto:
+        return {
+            "mission_class": "ambigua",
+            "llm_required": True,
+            "confidence": 0.0,
+            "reason_codes": ["empty_or_invalid_mission"],
+        }
+
+    deterministica = ["status", "health", "programa", "programas", "governanca", "governança", "auditoria"]
+    cognitiva = ["mediar", "conflito", "estrategia", "estratégia", "propor", "avaliar", "relatorio", "relatório"]
+
+    if any(token in texto for token in deterministica):
+        return {
+            "mission_class": "deterministica",
+            "llm_required": False,
+            "confidence": 0.92,
+            "reason_codes": ["keyword_operacional"],
+        }
+    if any(token in texto for token in cognitiva):
+        return {
+            "mission_class": "cognitiva",
+            "llm_required": False,
+            "confidence": 0.82,
+            "reason_codes": ["keyword_cognitiva"],
+        }
+    return {
+        "mission_class": "ambigua",
+        "llm_required": True,
+        "confidence": 0.52,
+        "reason_codes": ["fallback_ambigua"],
+    }
+
+
+def _workflow_candidates(descricao: str) -> list[str]:
+    texto = (descricao or "").lower()
+    candidatos: list[str] = []
+    for classe, dados in (playbook_local.get("rotinas", {}) or {}).items():
+        keywords = dados.get("keywords", []) if isinstance(dados, dict) else []
+        if any(keyword in texto for keyword in keywords):
+            candidatos.append(classe)
+    return candidatos[:3]
+
+
+def _token_info(tokens: int) -> dict[str, Any]:
+    local_mode = os.getenv("DEM_USE_OLLAMA_DIRECT", "true").strip().lower() in {"1", "true", "yes", "on"}
+    return {
+        "tokens_total": int(tokens or 0),
+        "origem": "ollama_local" if local_mode else "litellm_gateway",
+        "custo_estimado_usd": 0.0 if local_mode else None,
+        "observacao": "Telemetria operacional sem custo financeiro direto em modo local.",
+    }
+
+
+def _token_breakdown(tokens: int) -> dict[str, int]:
+    total = int(tokens or 0)
+    prompt = int(total * 0.7)
+    completion = max(total - prompt, 0)
+    return {
+        "prompt_tokens": prompt,
+        "completion_tokens": completion,
+        "total_tokens": total,
+    }
+
+
+def _registrar_ultima_execucao(payload: dict[str, Any]) -> None:
+    global ultima_execucao
+    ultima_execucao = {
+        **payload,
+        "registrado_em": datetime.now().isoformat(),
+    }
+
+
+async def _registrar_estado_missao(missao_id: str, payload: dict[str, Any]) -> None:
+    async with _missao_lock:
+        missoes_estado[missao_id] = payload
+
+
+async def _coletar_status_programas_runtime() -> dict[str, Any]:
+    async def check_programa(nome: str, info: dict[str, Any]) -> dict[str, Any]:
+        if not info.get("url"):
+            return {**info, "nome": nome, "health": "nao_iniciado"}
+        try:
+            async with httpx.AsyncClient(timeout=3.0) as client:
+                r = await client.get(f"{info['url']}/health")
+                return {**info, "nome": nome, "health": "up", "http_code": r.status_code}
+        except Exception as exc:
+            return {**info, "nome": nome, "health": "down", "erro": str(exc)}
+
+    tasks = [check_programa(nome, info) for nome, info in PROGRAMAS.items()]
+    resultados = await asyncio.gather(*tasks) if tasks else []
+    status_map = {r["nome"]: r for r in resultados}
+    up = sum(1 for r in resultados if r.get("health") == "up")
+
+    return {
+        "programas_ativos": up,
+        "programas_total": len(PROGRAMAS),
+        "programas": status_map,
+        "timestamp": datetime.now().isoformat(),
+    }
+
+
+async def _executar_missao(missao_id: str, req: MissaoRequest) -> dict[str, Any]:
+    descricao = (req.descricao or "").strip()
+    inicio = time.perf_counter()
+    classificacao = _classificar_missao(descricao)
+    workflow_candidates = _workflow_candidates(descricao)
+
+    pipeline = "fast-path" if classificacao["mission_class"] == "deterministica" else "governanca-cpf"
+    texto = descricao.lower()
+
+    payload_base: dict[str, Any] = {
+        "missao_id": missao_id,
+        "descricao": descricao,
+        "pipeline": pipeline,
+        "classificacao": classificacao,
+        "workflow_candidates": workflow_candidates,
+    }
+
+    try:
+        if req.comando:
+            resultado_exec = await asyncio.to_thread(
+                executar_comando_host,
+                req.comando,
+                req.cwd,
+                int(req.timeout_seconds or 30),
+            )
+            resultado = resultado_exec.as_dict()
+            acao = "executar_host"
+        elif classificacao["mission_class"] == "deterministica":
+            resultado = await _coletar_status_programas_runtime()
+            acao = "diagnostico_programas"
+        elif "relatorio" in texto or "relatório" in texto:
+            resposta = await cpf_instance.executar(
+                "Gere um relatório executivo da governança dos Programas, com riscos, gaps e ações recomendadas."
+            )
+            resultado = {
+                "relatorio": resposta.get("resposta", ""),
+                "programas_total": len(PROGRAMAS),
+                "timestamp": datetime.now().isoformat(),
+            }
+            acao = "relatorio_neo"
+        else:
+            resposta = await cpf_instance.executar(descricao)
+            resultado = {"resposta": resposta.get("resposta", "")}
+            acao = "analise_cognitiva"
+
+        tokens = int((resultado.get("token_usage", {}) or {}).get("total_tokens", 0) if isinstance(resultado, dict) else 0)
+        tempo_total_ms = int((time.perf_counter() - inicio) * 1000)
+
+        payload = {
+            **payload_base,
+            "status": "sucesso",
+            "acao": acao,
+            "resultado": resultado,
+            "tempo_total_ms": tempo_total_ms,
+            "tokens_info": _token_info(tokens),
+            "tokens_breakdown": _token_breakdown(tokens),
+            "timestamp": datetime.now().isoformat(),
+        }
+        _registrar_ultima_execucao(payload)
+        await _registrar_estado_missao(missao_id, payload)
+        return payload
+    except Exception as exc:
+        tempo_total_ms = int((time.perf_counter() - inicio) * 1000)
+        payload = {
+            **payload_base,
+            "status": "erro",
+            "erro": str(exc),
+            "tempo_total_ms": tempo_total_ms,
+            "tokens_info": _token_info(0),
+            "tokens_breakdown": _token_breakdown(0),
+            "timestamp": datetime.now().isoformat(),
+        }
+        _registrar_ultima_execucao(payload)
+        await _registrar_estado_missao(missao_id, payload)
+        return payload
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    global dna, cpf_instance, qdrant_client, PROGRAMAS, disco_operacional, playbook_local
+
+    _log_moldura(
+        "🤖 DEM inicializando",
+        [
+            "✅ Carregando DNA",
+            "✅ Sincronizando Disco de propósito",
+            "✅ Carregando playbook local",
+            "✅ Iniciando CPF e memória",
+        ],
+    )
+
+    dna_path = Path(__file__).parent / "dna.yaml"
+    with open(dna_path, "r", encoding="utf-8") as file:
+        dna = yaml.safe_load(file)
+
+    PROGRAMAS = {}
+    for categoria, lista in dna.get("programas_subordinados", {}).items():
+        for nome in lista:
+            PROGRAMAS[nome] = {
+                "categoria": categoria,
+                "status": "aguardando",
+                "url": None,
+                "ultima_checagem": None,
+            }
+
+    disco_operacional = _carregar_yaml_com_autoheal(DISC_PATH, _default_disc())
+    playbook_local = _carregar_yaml_com_autoheal(PLAYBOOK_PATH, _default_playbook())
+
+    qdrant_host = os.getenv("QDRANT_HOST", "http://localhost:6333")
+    qdrant_client = QdrantClient(url=qdrant_host, timeout=10)
+    na5_memoria.ensure_collection(qdrant_client)
+
+    langfuse = None
+    pk = os.getenv("LANGFUSE_PUBLIC_KEY", "")
+    sk = os.getenv("LANGFUSE_SECRET_KEY", "")
+    host = os.getenv("LANGFUSE_HOST", "https://us.cloud.langfuse.com")
+    if pk and sk:
+        langfuse = Langfuse(public_key=pk, secret_key=sk, host=host)
+
+    cpf_instance = CPF(dna, qdrant_client, langfuse)
+
+    _log_moldura(
+        "✅ DEM pronto",
+        [
+            f"✅ Programas registrados: {len(PROGRAMAS)}",
+            "✅ API operacional em :8114",
+        ],
+    )
+
+    yield
+
+    _log_moldura("🛑 DEM encerrando", ["✅ Encerramento limpo"])
+
+
+app = FastAPI(
+    title="Deus Ex Machina — Nexus Construct",
+    description="Fundador 4: CEO dos Programas Agentes.",
+    version="1.0.0",
+    lifespan=lifespan,
+)
 
 
 @app.get("/health")
@@ -124,38 +452,91 @@ async def health():
     }
 
 
+@app.get("/disc")
+async def ver_disc():
+    if not disco_operacional:
+        raise HTTPException(status_code=404, detail="Disco operacional indisponível.")
+    return JSONResponse(disco_operacional)
+
+
+@app.get("/ultima-execucao")
+async def obter_ultima_execucao():
+    if not ultima_execucao:
+        raise HTTPException(status_code=404, detail="Nenhuma execução registrada.")
+    return JSONResponse(ultima_execucao)
+
+
+@app.get("/missao/{missao_id}")
+async def get_missao_detalhe(missao_id: str):
+    estado = missoes_estado.get(missao_id)
+    if not estado:
+        raise HTTPException(status_code=404, detail=f"Missão {missao_id} não encontrada.")
+    return JSONResponse(estado)
+
+
+@app.post("/missao")
+async def missao(req: MissaoRequest, background_tasks: BackgroundTasks):
+    descricao = (req.descricao or "").strip()
+    if len(descricao) < 3:
+        return JSONResponse({"status": "erro", "motivo": "missao_invalida"}, status_code=400)
+
+    missao_id = f"DM-{uuid4().hex[:8].upper()}"
+
+    if req.executar_async:
+        background_tasks.add_task(_executar_missao, missao_id, req)
+        await _registrar_estado_missao(
+            missao_id,
+            {
+                "missao_id": missao_id,
+                "descricao": descricao,
+                "status": "enfileirada",
+                "modo": "async",
+                "timestamp": datetime.now().isoformat(),
+            },
+        )
+        return JSONResponse(
+            {
+                "status": "enfileirada",
+                "modo": "async",
+                "missao_id": missao_id,
+                "consulta": f"/missao/{missao_id}",
+            },
+            status_code=202,
+        )
+
+    payload = await _executar_missao(missao_id, req)
+    return JSONResponse(payload)
+
+
+@app.post("/executar-host")
+async def executar_host(req: HostExecRequest):
+    if not host_exec_enabled():
+        raise HTTPException(status_code=403, detail="Execução de comandos desabilitada.")
+
+    try:
+        resultado = executar_comando_host(
+            req.comando,
+            cwd=req.cwd,
+            timeout_seconds=req.timeout_seconds or 30,
+        )
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=str(exc))
+
+    logger.info("[DEM] Comando host executado: %s", resultado.comando)
+    return JSONResponse({"status": "executado", **resultado.as_dict()})
+
+
 @app.get("/programas/status")
 async def status_programas():
-    """Retorna status de saúde de todos os Programas sob governança."""
-    import asyncio
-
-    async def check_programa(nome: str, info: dict) -> dict:
-        if not info.get("url"):
-            return {**info, "nome": nome, "health": "nao_iniciado"}
-        try:
-            async with httpx.AsyncClient(timeout=3.0) as client:
-                r = await client.get(f"{info['url']}/health")
-                return {**info, "nome": nome, "health": "up", "http_code": r.status_code}
-        except Exception as e:
-            return {**info, "nome": nome, "health": "down", "erro": str(e)}
-
-    tasks = [check_programa(nome, info) for nome, info in PROGRAMAS.items()]
-    resultados = await asyncio.gather(*tasks)
-
-    status_map = {r["nome"]: r for r in resultados}
-    up = sum(1 for r in resultados if r.get("health") == "up")
-
-    return JSONResponse({
-        "programas_ativos": up,
-        "programas_total": len(PROGRAMAS),
-        "programas": status_map,
-        "timestamp": datetime.now().isoformat(),
-    })
+    return JSONResponse(await _coletar_status_programas_runtime())
 
 
 @app.post("/programas/{programa}/missao")
 async def missao_programa(programa: str, req: MissaoRequest):
-    """Envia missão ativa a um Programa específico."""
     if programa not in PROGRAMAS:
         raise HTTPException(status_code=404, detail=f"Programa '{programa}' não registrado.")
 
@@ -165,26 +546,21 @@ async def missao_programa(programa: str, req: MissaoRequest):
 
     try:
         async with httpx.AsyncClient(timeout=30.0) as client:
-            r = await client.post(
-                f"{info['url']}/missao",
-                json={"descricao": req.descricao},
+            response = await client.post(f"{info['url']}/missao", json={"descricao": req.descricao})
+            return JSONResponse(
+                {
+                    "programa": programa,
+                    "missao_enviada": req.descricao,
+                    "resposta_status": response.status_code,
+                    "resposta": response.json() if response.status_code == 200 else None,
+                }
             )
-            return JSONResponse({
-                "programa": programa,
-                "missao_enviada": req.descricao,
-                "resposta_status": r.status_code,
-                "resposta": r.json() if r.status_code == 200 else None,
-            })
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=str(exc))
 
 
 @app.post("/propor-programa")
 async def propor_programa(req: PropositoRequest):
-    """
-    DEM propõe criação de novo Programa ao Arquiteto.
-    Oráculo já validou (chamado antes desta rota).
-    """
     arquiteto_url = os.getenv("ARQUITETO_URL", "http://localhost:8100")
     payload = {
         "nome": req.nome,
@@ -195,135 +571,121 @@ async def propor_programa(req: PropositoRequest):
     }
     try:
         async with httpx.AsyncClient(timeout=10.0) as client:
-            r = await client.post(f"{arquiteto_url}/criar-agente", json=payload)
-            return JSONResponse({
-                "proposta_enviada": True,
-                "arquiteto_status": r.status_code,
-                "resultado": r.json() if r.status_code == 200 else None,
-            })
-    except Exception as e:
-        logger.warning(f"[DEM] Arquiteto indisponível: {e}")
-        return JSONResponse({"proposta_enviada": False, "erro": str(e)}, status_code=503)
+            response = await client.post(f"{arquiteto_url}/criar-agente", json=payload)
+            return JSONResponse(
+                {
+                    "proposta_enviada": True,
+                    "arquiteto_status": response.status_code,
+                    "resultado": response.json() if response.status_code == 200 else None,
+                }
+            )
+    except Exception as exc:
+        logger.warning("[DEM] Arquiteto indisponível: %s", exc)
+        return JSONResponse({"proposta_enviada": False, "erro": str(exc)}, status_code=503)
 
 
 @app.get("/relatorio-neo")
 async def relatorio_neo():
-    """
-    Gera relatório de governança completo para Neo/CEO.
-    Resume saúde da civilização dos Programas.
-    """
     missao = (
-        "Gere um relatório executivo de governança dos Programas Agentes:\n"
-        f"- Total de Programas registrados: {len(PROGRAMAS)}\n"
-        f"- Programas de Sistema: {', '.join(dna.get('programas_subordinados', {}).get('sistema', []))}\n"
-        f"- Programas de Biblioteca: {', '.join(dna.get('programas_subordinados', {}).get('biblioteca', []))}\n"
-        "Avalie: gaps de governança, Programas que precisam de atenção, recomendações estratégicas."
+        "Gere um relatório executivo de governança dos Programas Agentes, "
+        "destacando riscos, gaps de cobertura e recomendações operacionais."
     )
     try:
         resultado = await cpf_instance.executar(missao)
-        return JSONResponse({
-            "relatorio": resultado.get("resposta", ""),
-            "programas_registrados": len(PROGRAMAS),
-            "timestamp": datetime.now().isoformat(),
-        })
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        return JSONResponse(
+            {
+                "relatorio": resultado.get("resposta", ""),
+                "programas_registrados": len(PROGRAMAS),
+                "timestamp": datetime.now().isoformat(),
+            }
+        )
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=str(exc))
 
 
 @app.post("/mediar-conflito")
 async def mediar_conflito(req: ConflitRequest):
-    """Arbitra conflito entre dois Programas usando o CPF do DEM."""
     missao = (
-        f"MEDIAÇÃO DE CONFLITO:\n"
+        "MEDIAÇÃO DE CONFLITO\n"
         f"Programa A: {req.programa_a}\n"
         f"Programa B: {req.programa_b}\n"
-        f"Conflito: {req.descricao_conflito}\n\n"
-        f"Como soberano, decida: qual programa está correto, por quê, e quais ações cada um deve tomar."
+        f"Conflito: {req.descricao_conflito}\n"
+        "Decida a melhor ação para estabilizar a governança."
     )
     try:
         resultado = await cpf_instance.executar(missao)
-        return JSONResponse({
-            "mediacao": resultado.get("resposta", ""),
-            "programas_envolvidos": [req.programa_a, req.programa_b],
-            "timestamp": datetime.now().isoformat(),
-        })
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        return JSONResponse(
+            {
+                "mediacao": resultado.get("resposta", ""),
+                "programas_envolvidos": [req.programa_a, req.programa_b],
+                "timestamp": datetime.now().isoformat(),
+            }
+        )
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=str(exc))
 
 
 @app.post("/alerta-oraculo")
-async def receber_alerta_oraculo(req: AlertaOracuoRequest):
-    """
-    Recebe alertas de propósito da Oráculo e decide a ação.
-    Oráculo vê → DEM decide.
-    """
+async def receber_alerta_oraculo(req: AlertaOraculoRequest):
     logger.warning(
-        f"[DEM] Alerta da Oráculo: {req.tipo_alerta} | Agente: {req.agente} | "
-        f"Severidade: {req.severidade}"
+        "[DEM] Alerta da Oráculo: %s | Agente: %s | Severidade: %s",
+        req.tipo_alerta,
+        req.agente,
+        req.severidade,
     )
 
-    # Para severidade crítica, processa imediatamente via CPF
     if req.severidade in ("alto", "critico"):
         missao = (
-            f"ALERTA CRÍTICO DA ORÁCULO:\n"
+            "ALERTA CRÍTICO DA ORÁCULO\n"
             f"Agente: {req.agente}\n"
             f"Tipo: {req.tipo_alerta}\n"
-            f"Descrição: {req.descricao}\n\n"
-            f"Qual a ação imediata do DEM? Decida agora."
+            f"Descrição: {req.descricao}\n"
+            "Defina ação imediata de contenção e recuperação."
         )
         try:
             resultado = await cpf_instance.executar(missao)
-            return JSONResponse({
-                "alerta_recebido": True,
-                "acao_imediata": resultado.get("resposta", ""),
-                "severidade": req.severidade,
-            })
-        except Exception as e:
-            logger.error(f"[DEM] Erro ao processar alerta crítico: {e}")
+            return JSONResponse(
+                {
+                    "alerta_recebido": True,
+                    "acao_imediata": resultado.get("resposta", ""),
+                    "severidade": req.severidade,
+                }
+            )
+        except Exception as exc:
+            logger.error("[DEM] Erro ao processar alerta crítico: %s", exc)
 
-    return JSONResponse({
-        "alerta_recebido": True,
-        "acao": "registrado_para_revisao",
-        "agente": req.agente,
-        "severidade": req.severidade,
-    })
+    return JSONResponse(
+        {
+            "alerta_recebido": True,
+            "acao": "registrado_para_revisao",
+            "agente": req.agente,
+            "severidade": req.severidade,
+        }
+    )
 
 
 @app.post("/registrar-programa")
 async def registrar_programa(nome: str, url: str, categoria: str = "sistema"):
-    """
-    Registra novo Programa sob governança do DEM.
-    Chamado pelo Arquiteto após criar um Programa.
-    """
     PROGRAMAS[nome] = {
         "categoria": categoria,
         "status": "ativo",
         "url": url,
         "ultima_checagem": datetime.now().isoformat(),
     }
-    logger.info(f"[DEM] Programa registrado: {nome} ({categoria}) → {url}")
-    return JSONResponse({
-        "registrado": True,
-        "nome": nome,
-        "categoria": categoria,
-        "url": url,
-        "total_programas": len(PROGRAMAS),
-    })
-
-
-@app.post("/missao")
-async def receber_missao_livre(body: dict):
-    """Aceita qualquer missão livre para o DEM processar."""
-    descricao = body.get("descricao", "")
-    if not descricao:
-        raise HTTPException(status_code=400, detail="Missão sem descrição.")
-    try:
-        resultado = await cpf_instance.executar(descricao)
-        return JSONResponse({"status": "sucesso", "resposta": resultado.get("resposta", "")})
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    logger.info("[DEM] Programa registrado: %s (%s) → %s", nome, categoria, url)
+    return JSONResponse(
+        {
+            "registrado": True,
+            "nome": nome,
+            "categoria": categoria,
+            "url": url,
+            "total_programas": len(PROGRAMAS),
+        }
+    )
 
 
 if __name__ == "__main__":
     import uvicorn
-    uvicorn.run(app, host="0.0.0.0", port=int(os.getenv("DEM_PORT", "8114")))
+
+    access_log_enabled = os.getenv("NEXUS_UVICORN_ACCESS_LOG", "false").strip().lower() in {"1", "true", "yes", "on"}
+    uvicorn.run(app, host="0.0.0.0", port=int(os.getenv("DEM_PORT", "8114")), access_log=access_log_enabled)

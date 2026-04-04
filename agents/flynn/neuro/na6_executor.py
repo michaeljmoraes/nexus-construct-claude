@@ -4,6 +4,7 @@ Modelo: phi3-local via LiteLLM. Velocidade < 300ms. Custo: $0.
 Decide as ações concretas a tomar. Rápido e objetivo.
 """
 import logging
+import os
 from openai import AsyncOpenAI
 from na_bus import na_log, na_start, na_done
 
@@ -25,8 +26,12 @@ async def process(state: dict, llm_client: AsyncOpenAI) -> dict:
     na_start("na6")
     na_log("na6", "▶ Planejamento de execução iniciado...")
     try:
+        model_name = "na-fast"
+        if os.getenv("FLYNN_USE_OLLAMA_DIRECT", "true").strip().lower() in {"1", "true", "yes", "on"}:
+            model_name = os.getenv("FLYNN_FAST_MODEL", "qwen2.5:7b")
+
         response = await llm_client.chat.completions.create(
-            model="na-fast",
+            model=model_name,
             messages=[
                 {"role": "system", "content": SYSTEM_PROMPT},
                 {"role": "user", "content": f"Missão: {missao}"},

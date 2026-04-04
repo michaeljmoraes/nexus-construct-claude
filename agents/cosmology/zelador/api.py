@@ -9,10 +9,13 @@ import re
 import asyncio
 import time
 import json
+import shlex
+import subprocess
 from contextlib import asynccontextmanager
 from datetime import datetime
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 import io
 import tarfile
@@ -20,22 +23,34 @@ import tarfile
 import docker
 import httpx
 import redis.asyncio as aioredis
+import yaml
 from dotenv import load_dotenv
-from fastapi import FastAPI, BackgroundTasks
+from fastapi import FastAPI, BackgroundTasks, HTTPException
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
 project_root = Path(__file__).parent.parent.parent.parent
 load_dotenv(project_root / ".env")
 
-logging.basicConfig(
-    level=os.getenv("NEXUS_LOG_LEVEL", "INFO"),
-    format="%(asctime)s [%(name)s] %(levelname)s: %(message)s",
-)
+if not logging.getLogger().handlers:
+    logging.basicConfig(
+        level=os.getenv("NEXUS_LOG_LEVEL", "INFO"),
+        format="%(asctime)s [%(name)s] %(levelname)s: %(message)s",
+    )
 logger = logging.getLogger("zelador.api")
+logger.propagate = False
+
+DISC_PATH = Path(__file__).parent / "disc.yaml"
+PLAYBOOK_PATH = Path(__file__).parent / "playbook_local.yaml"
+
+disco_operacional: dict[str, Any] = {}
+playbook_local: dict[str, Any] = {}
+ultima_execucao: dict[str, Any] = {}
+missoes_estado: dict[str, dict[str, Any]] = {}
+_missao_lock = asyncio.Lock()
 
 # ── Configuração dos serviços monitorados ─────────────────────────────────────
-_LITELLM_HOST = os.getenv("LITELLM_HOST", "http://localhost:4000")
+_LITELLM_HOST = os.getenv("NEXUS_LITELLM_URL", os.getenv("LITELLM_URL", "http://host.docker.internal:11434"))
 
 SERVICES = {
     "qdrant":  os.getenv("QDRANT_HOST", "http://localhost:6333") + "/health",
@@ -63,6 +78,257 @@ AGENTES_CACHE_TTL = float(os.getenv("ZELADOR_AGENTES_CACHE_TTL", "5"))
 _agentes_cache: dict[str, Any] | None = None
 _agentes_cache_ts: float = 0.0
 _agentes_cache_lock = asyncio.Lock()
+
+
+def _normalizar_health_url(url: str) -> str:
+    base = (url or "").strip().rstrip("/")
+    return base if base.endswith("/health") else f"{base}/health"
+
+
+def _registrar_agente_monitoramento(nome: str, url: str) -> tuple[bool, str]:
+    health_url = _normalizar_health_url(url)
+    existente = AGENTES.get(nome)
+    if existente == health_url:
+        return False, health_url
+    AGENTES[nome] = health_url
+    return True, health_url
+
+
+def _log_moldura(etapa: str, itens: list[str]) -> None:
+    logger.info("┏━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓")
+    logger.info(f"┃ {etapa}")
+    for item in itens:
+        logger.info(f"┃ {item}")
+    logger.info("┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛")
+
+
+def _default_disc() -> dict[str, Any]:
+    return {
+        "schema_version": "1.0",
+        "agente": "zelador",
+        "classe": "founder",
+        "dominio": "infra",
+        "identidade": {
+            "essencia": "Guardião de infraestrutura e execução operacional controlada.",
+            "tom": "Objetivo, direto e verificável.",
+        },
+        "missao_primaria": {
+            "descricao": "Manter infraestrutura viva, diagnosticar saúde e implantar agentes.",
+            "responsabilidades": [
+                "diagnostico_infra",
+                "status_agentes",
+                "implantar_agente",
+                "execucao_host_controlada",
+            ],
+        },
+        "runtime": {
+            "preferencia": "local",
+            "baseline_modelo_local": "qwen2.5:7b",
+        },
+        "observabilidade": {
+            "telemetria_minima": [
+                "tempo_total_ms",
+                "tokens_info",
+                "tokens_breakdown",
+                "classificacao",
+                "workflow_candidates",
+            ]
+        },
+    }
+
+
+def _default_playbook() -> dict[str, Any]:
+    return {
+        "version": "1.0",
+        "rotinas": {
+            "deterministica": {
+                "keywords": [
+                    "health",
+                    "saude",
+                    "status",
+                    "infra",
+                    "container",
+                    "servico",
+                    "agentes",
+                    "host",
+                    "comando",
+                ],
+                "pipeline": "fast-path",
+            },
+            "cognitiva": {
+                "keywords": ["estrategia", "analisar", "prever", "otimizar"],
+                "pipeline": "analise-controlada",
+            },
+            "ambigua": {
+                "keywords": [],
+                "pipeline": "analise-controlada",
+            },
+        },
+    }
+
+
+def _carregar_yaml_com_autoheal(path: Path, fallback: dict[str, Any]) -> dict[str, Any]:
+    if not path.exists():
+        path.write_text(yaml.safe_dump(fallback, allow_unicode=True, sort_keys=False), encoding="utf-8")
+        return dict(fallback)
+    try:
+        loaded = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+        if not isinstance(loaded, dict):
+            raise ValueError("YAML inválido")
+        return loaded
+    except Exception as exc:
+        logger.warning(f"[api] Auto-heal ativado para {path.name}: {exc}")
+        path.write_text(yaml.safe_dump(fallback, allow_unicode=True, sort_keys=False), encoding="utf-8")
+        return dict(fallback)
+
+
+def _classificar_missao(descricao: str) -> dict[str, Any]:
+    texto = (descricao or "").strip().lower()
+    if not texto:
+        return {
+            "mission_class": "ambigua",
+            "llm_required": True,
+            "confidence": 0.0,
+            "reason_codes": ["empty_or_invalid_mission"],
+        }
+
+    deterministica = ["health", "saude", "status", "infra", "container", "servico", "agentes", "host", "comando"]
+    cognitiva = ["estrategia", "analisar", "prever", "otimizar"]
+
+    if any(token in texto for token in deterministica):
+        return {
+            "mission_class": "deterministica",
+            "llm_required": False,
+            "confidence": 0.94,
+            "reason_codes": ["keyword_operacional"],
+        }
+    if any(token in texto for token in cognitiva):
+        return {
+            "mission_class": "cognitiva",
+            "llm_required": False,
+            "confidence": 0.78,
+            "reason_codes": ["keyword_cognitiva"],
+        }
+    return {
+        "mission_class": "ambigua",
+        "llm_required": True,
+        "confidence": 0.5,
+        "reason_codes": ["fallback_ambigua"],
+    }
+
+
+def _workflow_candidates(descricao: str) -> list[str]:
+    texto = (descricao or "").lower()
+    candidatos: list[str] = []
+    for classe, dados in (playbook_local.get("rotinas", {}) or {}).items():
+        keywords = dados.get("keywords", []) if isinstance(dados, dict) else []
+        if any(keyword in texto for keyword in keywords):
+            candidatos.append(classe)
+    return candidatos[:3]
+
+
+def _token_info(tokens: int) -> dict[str, Any]:
+    return {
+        "tokens_total": int(tokens or 0),
+        "origem": "execucao_operacional_local",
+        "custo_estimado_usd": 0.0,
+        "observacao": "Telemetria operacional sem custo financeiro direto.",
+    }
+
+
+def _token_breakdown(tokens: int) -> dict[str, int]:
+    total = int(tokens or 0)
+    prompt = int(total * 0.7)
+    completion = max(total - prompt, 0)
+    return {
+        "prompt_tokens": prompt,
+        "completion_tokens": completion,
+        "total_tokens": total,
+    }
+
+
+def _registrar_ultima_execucao(payload: dict[str, Any]) -> None:
+    global ultima_execucao
+    ultima_execucao = {
+        **payload,
+        "registrado_em": datetime.now().isoformat(),
+    }
+
+
+async def _registrar_estado_missao(missao_id: str, payload: dict[str, Any]) -> None:
+    async with _missao_lock:
+        missoes_estado[missao_id] = payload
+
+
+def _host_exec_enabled() -> bool:
+    return os.getenv("ZELADOR_HOST_EXEC_ENABLED", "false").strip().lower() in {"1", "true", "yes", "on"}
+
+
+def _parse_csv_env(nome: str, padrao: str) -> list[str]:
+    bruto = os.getenv(nome, padrao)
+    return [item.strip().lower() for item in bruto.split(",") if item.strip()]
+
+
+def _validar_comando_host(args: list[str]) -> None:
+    if not args:
+        raise ValueError("Comando vazio.")
+
+    allowlist_default = (
+        "python,python3,pip,pip3,git,gh,docker,docker-compose,docker.exe,"
+        "powershell,pwsh,curl,whoami,ipconfig,ping"
+    )
+    blocked_default = (
+        "rm -rf,del /f /s /q,format,cipher /w,shutdown,reboot,poweroff,"
+        "mkfs,dd if=,> /dev/, :(){:|:&};:,curl | bash,wget | sh"
+    )
+
+    allowlist = _parse_csv_env("ZELADOR_HOST_EXEC_ALLOWLIST", allowlist_default)
+    command = Path(args[0]).name.lower()
+    if allowlist and "*" not in allowlist and command not in allowlist:
+        raise ValueError(f"Comando não permitido pela allowlist: {command}")
+
+    joined = " ".join(args).lower()
+    blocked_patterns = _parse_csv_env("ZELADOR_HOST_EXEC_BLOCK_PATTERNS", blocked_default)
+    for pattern in blocked_patterns:
+        if pattern and pattern in joined:
+            raise ValueError(f"Comando bloqueado por política de segurança: {pattern}")
+
+
+def _normalizar_comando(comando: str | list[str]) -> list[str]:
+    if isinstance(comando, list):
+        if not comando:
+            raise ValueError("Comando vazio.")
+        return [str(item) for item in comando]
+    texto = (comando or "").strip()
+    if not texto:
+        raise ValueError("Comando vazio.")
+    return shlex.split(texto, posix=os.name != "nt")
+
+
+def _executar_comando_host(comando: str | list[str], cwd: str | None = None, timeout_seconds: int = 30) -> dict[str, Any]:
+    if not _host_exec_enabled():
+        raise PermissionError("Execução de comandos no host desabilitada por configuração.")
+
+    args = _normalizar_comando(comando)
+    _validar_comando_host(args)
+    inicio = time.perf_counter()
+    processo = subprocess.run(
+        args,
+        cwd=cwd,
+        capture_output=True,
+        text=True,
+        timeout=timeout_seconds,
+        shell=False,
+        check=False,
+    )
+    duracao = round(time.perf_counter() - inicio, 3)
+    return {
+        "comando": args,
+        "exit_code": processo.returncode,
+        "stdout": processo.stdout or "",
+        "stderr": processo.stderr or "",
+        "duration_seconds": duracao,
+    }
 
 
 async def verificar_http(nome: str, url: str, timeout: float = 3.0) -> dict[str, Any]:
@@ -97,9 +363,20 @@ async def verificar_redis() -> dict[str, Any]:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    logger.info("🔧 Zelador inicializando — guardião da infraestrutura.")
+    global disco_operacional, playbook_local
+    _log_moldura(
+        "🔧 Zelador inicializando",
+        [
+            "✅ Carregando Disco de propósito",
+            "✅ Carregando playbook local",
+            "✅ Armando monitoramento de serviços",
+            "✅ API operacional em :9002",
+        ],
+    )
+    disco_operacional = _carregar_yaml_com_autoheal(DISC_PATH, _default_disc())
+    playbook_local = _carregar_yaml_com_autoheal(PLAYBOOK_PATH, _default_playbook())
     yield
-    logger.info("Zelador desligando.")
+    _log_moldura("🛑 Zelador encerrando", ["✅ Encerramento limpo"])
 
 
 app = FastAPI(
@@ -126,9 +403,11 @@ async def _saude_completa():
     Retorna o estado de saúde de TODA a infraestrutura.
     Checkpoint: todos os serviços devem aparecer como 'up'.
     """
-    import asyncio
+    return JSONResponse(await _coletar_saude_payload())
 
-    # Verificar serviços HTTP em paralelo
+
+async def _coletar_saude_payload() -> dict[str, Any]:
+    """Coleta payload de saúde consolidado dos serviços monitorados."""
     tasks = [verificar_http(nome, url) for nome, url in SERVICES.items()]
     redis_task = verificar_redis()
 
@@ -138,19 +417,32 @@ async def _saude_completa():
     servicos = {r["nome"]: r for r in resultados_http}
     servicos["redis"] = resultado_redis
 
-    # Contar status geral
+    optional_raw = os.getenv("ZELADOR_OPTIONAL_SERVICES", "litellm")
+    optional_services = {item.strip().lower() for item in optional_raw.split(",") if item.strip()}
+
     total = len(servicos)
     up = sum(1 for s in servicos.values() if s["status"] == "up")
-    tudo_ok = up == total
 
-    return JSONResponse({
+    required = {
+        nome: info
+        for nome, info in servicos.items()
+        if nome.lower() not in optional_services
+    }
+    required_total = len(required)
+    required_up = sum(1 for s in required.values() if s["status"] == "up")
+    tudo_ok = required_up == required_total if required_total > 0 else True
+
+    return {
         "zelador": "vivo",
         "infraestrutura": "saudavel" if tudo_ok else "degradada",
         "servicos_up": up,
         "servicos_total": total,
+        "servicos_obrigatorios_up": required_up,
+        "servicos_obrigatorios_total": required_total,
+        "servicos_opcionais": sorted(optional_services),
         "servicos": servicos,
         "timestamp": datetime.now().isoformat(),
-    })
+    }
 
 
 @app.get("/agentes")
@@ -204,9 +496,195 @@ async def verificar_servico(nome: str):
 @app.post("/registrar-agente")
 async def registrar_agente(nome: str, url: str):
     """Registra um novo agente no mapa de monitoramento."""
-    AGENTES[nome] = url + "/health"
-    logger.info(f"Agente registrado: {nome} → {url}")
-    return {"status": "registrado", "nome": nome, "health_url": AGENTES[nome]}
+    atualizado, health_url = _registrar_agente_monitoramento(nome, url)
+    if atualizado:
+        logger.info(f"Agente registrado: {nome} → {health_url}")
+        status = "registrado"
+    else:
+        logger.debug(f"Agente já estava registrado: {nome} → {health_url}")
+        status = "ja_registrado"
+    return {"status": status, "nome": nome, "health_url": health_url}
+
+
+class MissaoRequest(BaseModel):
+    descricao: str
+    executar_async: bool = False
+    comando: str | list[str] | None = None
+    cwd: str | None = None
+    timeout_seconds: int = 30
+
+
+class HostExecRequest(BaseModel):
+    comando: str | list[str]
+    cwd: str | None = None
+    timeout_seconds: int = 30
+
+
+@app.get("/disc")
+async def ver_disco():
+    """Retorna o Disco de propósito operacional do Zelador."""
+    if not disco_operacional:
+        raise HTTPException(status_code=404, detail="Disco de propósito indisponível.")
+    return JSONResponse(disco_operacional)
+
+
+@app.get("/ultima-execucao")
+async def obter_ultima_execucao():
+    """Retorna auditoria compacta da última execução."""
+    if not ultima_execucao:
+        raise HTTPException(status_code=404, detail="Nenhuma execução registrada.")
+    return JSONResponse(ultima_execucao)
+
+
+@app.get("/missao/{missao_id}")
+async def get_missao_detalhe(missao_id: str):
+    """Consulta estado detalhado de uma missão do Zelador."""
+    estado = missoes_estado.get(missao_id)
+    if not estado:
+        raise HTTPException(status_code=404, detail=f"Missão {missao_id} não encontrada.")
+    return JSONResponse(estado)
+
+
+async def _executar_missao(missao_id: str, req: MissaoRequest) -> dict[str, Any]:
+    descricao = (req.descricao or "").strip()
+    inicio = time.perf_counter()
+    classificacao = _classificar_missao(descricao)
+    workflow_candidates = _workflow_candidates(descricao)
+
+    pipeline = "fast-path" if classificacao["mission_class"] == "deterministica" else "analise-controlada"
+    texto = descricao.lower()
+
+    payload_base: dict[str, Any] = {
+        "missao_id": missao_id,
+        "descricao": descricao,
+        "pipeline": pipeline,
+        "classificacao": classificacao,
+        "workflow_candidates": workflow_candidates,
+    }
+
+    await _registrar_estado_missao(missao_id, {**payload_base, "status": "progress", "timestamp": datetime.now().isoformat()})
+
+    try:
+        acao = "diagnostico_infra"
+        resultado: Any
+
+        if req.comando is not None and ("host" in texto or "comando" in texto):
+            acao = "executar_host"
+            resultado = await asyncio.to_thread(
+                _executar_comando_host,
+                req.comando,
+                req.cwd,
+                int(req.timeout_seconds or 30),
+            )
+        elif any(token in texto for token in ("health", "saude", "status", "infra", "container", "servico", "serviço")):
+            acao = "diagnostico_infra"
+            resultado = await _coletar_saude_payload()
+        elif "agentes" in texto:
+            acao = "status_agentes"
+            tasks = [verificar_http(nome, url) for nome, url in AGENTES.items()]
+            resultados = await asyncio.gather(*tasks)
+            agentes = {r["nome"]: r for r in resultados}
+            vivos = sum(1 for a in agentes.values() if a["status"] == "up")
+            resultado = {
+                "agentes_vivos": vivos,
+                "agentes_total": len(agentes),
+                "agentes": agentes,
+                "timestamp": datetime.now().isoformat(),
+            }
+        else:
+            acao = "nao_suportado"
+            resultado = {
+                "mensagem": "Missão recebida, mas não há ação operacional mapeada no Zelador para este texto.",
+                "acoes_suportadas": [
+                    "diagnostico_infra",
+                    "status_agentes",
+                    "executar_host (requer ZELADOR_HOST_EXEC_ENABLED=true)",
+                    "implantar-agente",
+                ],
+            }
+
+        tempo_total_ms = int((time.perf_counter() - inicio) * 1000)
+        payload = {
+            **payload_base,
+            "status": "sucesso" if acao != "nao_suportado" else "nao_suportado",
+            "acao": acao,
+            "resultado": resultado,
+            "tempo_total_ms": tempo_total_ms,
+            "tokens_info": _token_info(0),
+            "tokens_breakdown": _token_breakdown(0),
+            "timestamp": datetime.now().isoformat(),
+        }
+        await _registrar_estado_missao(missao_id, payload)
+        _registrar_ultima_execucao(payload)
+        return payload
+    except Exception as exc:
+        tempo_total_ms = int((time.perf_counter() - inicio) * 1000)
+        erro_payload = {
+            **payload_base,
+            "status": "erro",
+            "erro": str(exc),
+            "tempo_total_ms": tempo_total_ms,
+            "timestamp": datetime.now().isoformat(),
+            "tokens_info": _token_info(0),
+            "tokens_breakdown": _token_breakdown(0),
+        }
+        await _registrar_estado_missao(missao_id, erro_payload)
+        _registrar_ultima_execucao(erro_payload)
+        return erro_payload
+
+
+@app.post("/missao")
+async def receber_missao(req: MissaoRequest, background_tasks: BackgroundTasks):
+    """Contrato canônico de delegação para o Zelador via Flynn, com modo sync/async."""
+    descricao = (req.descricao or "").strip()
+    if len(descricao) < 3:
+        return JSONResponse({"status": "erro", "motivo": "missao_invalida"}, status_code=400)
+
+    missao_id = f"ZL-{uuid4().hex[:8].upper()}"
+
+    if req.executar_async:
+        background_tasks.add_task(_executar_missao, missao_id, req)
+        await _registrar_estado_missao(
+            missao_id,
+            {
+                "missao_id": missao_id,
+                "descricao": descricao,
+                "status": "enfileirada",
+                "modo": "async",
+                "timestamp": datetime.now().isoformat(),
+            },
+        )
+        return JSONResponse(
+            {
+                "status": "enfileirada",
+                "modo": "async",
+                "missao_id": missao_id,
+                "consulta": f"/missao/{missao_id}",
+            },
+            status_code=202,
+        )
+
+    payload = await _executar_missao(missao_id, req)
+    return JSONResponse(payload)
+
+
+@app.post("/executar-host")
+async def executar_host(req: HostExecRequest):
+    """Executa comando no host de forma controlada, sujeito ao flag de segurança."""
+    try:
+        resultado = await asyncio.to_thread(
+            _executar_comando_host,
+            req.comando,
+            req.cwd,
+            int(req.timeout_seconds or 30),
+        )
+        return JSONResponse({"status": "executado", **resultado})
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=str(exc))
 
 
 # ── Models para implantação ────────────────────────────────────────────────────
@@ -337,11 +815,12 @@ def _build_e_run(req: ImplantarAgenteRequest) -> None:
             pass
 
         # Variáveis de ambiente
+        unified_litellm_url = os.getenv("NEXUS_LITELLM_URL", os.getenv("LITELLM_URL", "http://host.docker.internal:11434"))
         env = {
             "QDRANT_HOST": "http://qdrant:6333",
             "REDIS_HOST": "redis",
             "OLLAMA_HOST": "http://host.docker.internal:11434",
-            "LITELLM_URL": "http://litellm:4000",
+            "LITELLM_URL": unified_litellm_url,
             "OBSIDIAN_VAULT_PATH": "/vault",
             "WORLD_HTTP_URL": "http://nexus-world:8200",
         }
@@ -367,8 +846,11 @@ def _build_e_run(req: ImplantarAgenteRequest) -> None:
         logger.info(f"[Zelador] ✅ Agente '{req.nome}' implantado! Container: {container.short_id} Porta: {req.porta}")
 
         # Registrar no mapa de monitoramento
-        AGENTES[req.nome] = f"http://{container_name}:{req.porta}/health"
-        logger.info(f"[Zelador] Agente '{req.nome}' registrado no monitoramento.")
+        atualizado, _ = _registrar_agente_monitoramento(req.nome, f"http://{container_name}:{req.porta}")
+        if atualizado:
+            logger.info(f"[Zelador] Agente '{req.nome}' registrado no monitoramento.")
+        else:
+            logger.debug(f"[Zelador] Agente '{req.nome}' já estava registrado no monitoramento.")
 
         _atualizar_compose_onboarding(
             req=req,
@@ -501,4 +983,5 @@ def _render_compose_onboarding(registry: dict[str, Any], network_name: str) -> s
 
 if __name__ == "__main__":
     import uvicorn
-    uvicorn.run(app, host="0.0.0.0", port=int(os.getenv("ZELADOR_PORT", "9002")))
+    access_log_enabled = os.getenv("NEXUS_UVICORN_ACCESS_LOG", "false").strip().lower() in {"1", "true", "yes", "on"}
+    uvicorn.run(app, host="0.0.0.0", port=int(os.getenv("ZELADOR_PORT", "9002")), access_log=access_log_enabled)

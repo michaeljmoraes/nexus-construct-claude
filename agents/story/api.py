@@ -29,11 +29,13 @@ sys.path.insert(0, str(project_root))
 from cpf import CPF
 from neuro import na5_memoria
 
-logging.basicConfig(
-    level=os.getenv("NEXUS_LOG_LEVEL", "INFO"),
-    format="%(asctime)s [%(name)s] %(levelname)s: %(message)s",
-)
+if not logging.getLogger().handlers:
+    logging.basicConfig(
+        level=os.getenv("NEXUS_LOG_LEVEL", "INFO"),
+        format="%(asctime)s [%(name)s] %(levelname)s: %(message)s",
+    )
 logger = logging.getLogger("story.api")
+logger.propagate = False
 
 # ── Globals ──────────────────────────────────────────────────────────────────
 dna: dict = {}
@@ -190,4 +192,5 @@ async def consultar_akashico(query: str):
 
 if __name__ == "__main__":
     import uvicorn
-    uvicorn.run(app, host="0.0.0.0", port=int(os.getenv("STORY_PORT", "8001")))
+    access_log_enabled = os.getenv("NEXUS_UVICORN_ACCESS_LOG", "false").strip().lower() in {"1", "true", "yes", "on"}
+    uvicorn.run(app, host="0.0.0.0", port=int(os.getenv("STORY_PORT", "8001")), access_log=access_log_enabled)

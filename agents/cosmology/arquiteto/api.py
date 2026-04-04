@@ -2,15 +2,22 @@
 API REST do Arquiteto — FastAPI na porta 8100.
 Fundador 2: cria agentes, gera DNA + 7 NeuroAgentes + API. O construtor da civilização.
 """
+import asyncio
+import json
 import logging
 import os
 import re
 import sys
+import time
+import unicodedata
+import uuid
 from contextlib import asynccontextmanager
+from dataclasses import asdict, dataclass
 from datetime import datetime
 from pathlib import Path
-from typing import Optional, Any
+from typing import Any, Literal, Optional
 
+import httpx
 import yaml
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException
@@ -18,6 +25,13 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 from qdrant_client import QdrantClient
 from langfuse import Langfuse
+from shared.nexus_workflows import (
+    list_workflows,
+    match_workflows,
+    workflow_catalog_summary,
+    workflow_match_to_dict,
+    workflow_to_dict,
+)
 
 # Adjust sys.path to find shared module
 project_root = Path(__file__).parent.parent.parent.parent
@@ -27,28 +41,407 @@ sys.path.insert(0, str(Path(__file__).parent))
 
 from cpf import CPF
 from neuro import na5_memoria
+from host_exec import exec_enabled as host_exec_enabled, executar_comando as executar_comando_host
 
-logging.basicConfig(
-    level=os.getenv("NEXUS_LOG_LEVEL", "INFO"),
-    format="%(asctime)s [%(name)s] %(levelname)s: %(message)s",
-)
 logger = logging.getLogger("arquiteto.api")
+logger.setLevel(os.getenv("NEXUS_LOG_LEVEL", "INFO"))
+if not logger.handlers:
+    _handler = logging.StreamHandler()
+    _handler.setFormatter(logging.Formatter("%(asctime)s [%(name)s] %(levelname)s: %(message)s"))
+    logger.addHandler(_handler)
+logger.propagate = False
+
+_BOOT_ID = uuid.uuid4().hex[:8]
+
+
+def _boot_tag() -> str:
+    return f"boot={_BOOT_ID}"
 
 dna: dict = {}
 cpf_instance: CPF = None
 qdrant_client: QdrantClient = None
+disc_proposito: dict = {}
+_missao_seq: int = 0
+_missoes_async: dict[str, dict] = {}
+
+_DISC_PROPOSITO_PATH = Path(__file__).parent / "disc.yaml"
+_EXECUTOR_BASE_NEURONS = ["na7", "na2", "na6", "na1"]
+_CONTINUITY_NEURONS = ["na5", "na9"]
+_COGNITIVE_NEURONS = ["na3", "na4"]
+_COGNITIVE_CONFIDENCE_THRESHOLD = float(os.getenv("ARQUITETO_COGNITIVE_CONFIDENCE_THRESHOLD", "0.75"))
+
+
+@dataclass(slots=True)
+class MissionClassification:
+    """Resumo da intenção identificada antes da criação/missão."""
+
+    mission_class: Literal["construcao", "validacao", "delegacao", "observabilidade", "ambigua"]
+    workflow_class: str
+    confidence: float
+    score: int
+    required_neurons: list[str]
+    effective_neurons: list[str]
+    fast_path: bool
+    reason_codes: list[str]
+    workflow_candidates: list[dict]
+
+
+@dataclass(slots=True)
+class RoutingDecision:
+    """Decisão final de roteamento híbrido para o Arquiteto."""
+
+    execution_mode: Literal["deterministico", "cognitivo"]
+    deterministic_fast_mode: bool
+    required_neurons: list[str]
+    effective_neurons: list[str]
+    trigger_reasons: list[str]
+
+
+class DiscoPropositoRequest(BaseModel):
+    """Atualização mínima do disco de propósito do Arquiteto."""
+
+    current_focus: str
+    initiative: str = ""
+    contexto: str = ""
+
+
+def _next_missao_id() -> str:
+    """Return a sequential mission id for runtime logs."""
+
+    global _missao_seq
+    _missao_seq += 1
+    return f"MA-{_missao_seq:03d}"
+
+
+def _normalizar_texto(valor: str) -> str:
+    base = unicodedata.normalize("NFKD", valor or "")
+    sem_acento = "".join(ch for ch in base if not unicodedata.combining(ch))
+    return sem_acento.strip().lower()
+
+
+def _usa_ollama_direto() -> bool:
+    return os.getenv("ARQUITETO_USE_OLLAMA_DIRECT", "true").strip().lower() in {"1", "true", "yes", "on"}
+
+
+def _resolver_modelo_local(modelo_alias: str) -> str:
+    """Mapeia aliases legados para nomes reais do Ollama quando o modo direto está ativo."""
+
+    if not _usa_ollama_direto():
+        return modelo_alias
+
+    alias_map = {
+        "mistral-local": "mistral:7b",
+        "deepseek-coder-local": "deepseek-coder:6.7b",
+        "qwen-local": "qwen2.5:7b",
+        "phi3-local": "phi3:mini",
+        "na-fast": os.getenv("ARQUITETO_FAST_MODEL", "qwen2.5:7b"),
+        "arquiteto-primary": os.getenv("ARQUITETO_NA1_MODEL", "qwen2.5:7b"),
+        "arquiteto-fallback": os.getenv("ARQUITETO_FALLBACK_MODEL", "deepseek-coder:6.7b"),
+    }
+    return alias_map.get(modelo_alias, modelo_alias)
+
+
+def _token_info(tokens: int) -> dict:
+    """Describe token origin and cost semantics for mission responses."""
+
+    local_mode = _usa_ollama_direto()
+    origem = "ollama_local" if local_mode else "litellm_gateway"
+    return {
+        "tokens_total": int(tokens or 0),
+        "origem": origem,
+        "custo_estimado_usd": 0.0 if local_mode else None,
+        "observacao": "Contagem de tokens não implica custo financeiro no modo local.",
+    }
+
+
+def _token_usage_info(resultado: dict) -> dict:
+    """Return prompt/completion breakdown for mission responses."""
+
+    usage = resultado.get("token_usage", {}) if isinstance(resultado, dict) else {}
+    if not isinstance(usage, dict):
+        usage = {}
+    return {
+        "prompt_tokens": int(usage.get("prompt_tokens", 0) or 0),
+        "completion_tokens": int(usage.get("completion_tokens", 0) or 0),
+        "total_tokens": int(usage.get("total_tokens", 0) or 0),
+    }
+
+
+def _default_disc_proposito() -> dict:
+    """Build the default purpose disc for the Arquiteto itself."""
+
+    return {
+        "schema_version": "1.0",
+        "agent": {
+            "name": "arquiteto",
+            "class": "founder",
+            "domain": "cosmology",
+        },
+        "identity": {
+            "archetype": "construtor de agentes",
+            "role": "materializar agentes com propósito e iniciativa",
+            "operational_signature": "founder-architect:8100",
+        },
+        "purpose": {
+            "base": "Gerar e instanciar agentes completos: DNA, 7 NeuroAgentes, API, Dockerfile.",
+            "current_focus": "Gerar e instanciar agentes completos: DNA, 7 NeuroAgentes, API, Dockerfile.",
+            "initiative": "Tomar a iniciativa de materializar agentes alinhados ao propósito validado pelo Oráculo.",
+            "limits": [
+                "no hidden side effects",
+                "respect explicit API contract",
+                "validate purpose before creation",
+            ],
+            "initiative_triggers": [
+                "novo agente",
+                "criar agente",
+                "materializar agente",
+                "validar propósito",
+                "implantar agente",
+            ],
+        },
+        "governance": {
+            "official_operator": "delphus",
+            "governed_by": "delphus",
+            "active_policies": [
+                "purpose-first",
+                "initiative-within-limits",
+                "vault-first",
+            ],
+        },
+        "capabilities": {
+            "accepted_inputs": ["http-json"],
+            "expected_outputs": ["json"],
+            "allowed_actions": ["health", "criar-agente", "missao", "workflows", "disco-proposito"],
+            "forbidden_actions": [
+                "banking",
+                "financial transactions",
+                "filesystem outside vault",
+            ],
+        },
+        "continuity": {
+            "state": "active",
+            "recurrences": 0,
+            "next_review": "startup",
+        },
+        "observability": {
+            "last_cycle": None,
+            "health": "unknown",
+            "alerts": [],
+        },
+        "runtime": {
+            "name": "arquiteto",
+            "type": "founder",
+            "port": 8100,
+            "model": "mistral-local",
+            "restart": "unless-stopped",
+        },
+    }
+
+
+def _disc_proposito_sanitizado(disc: dict | None) -> dict:
+    base = _default_disc_proposito()
+    if not isinstance(disc, dict):
+        return base
+
+    for key in ("agent", "identity", "purpose", "governance", "capabilities", "continuity", "observability", "runtime"):
+        valor = disc.get(key)
+        if isinstance(valor, dict):
+            base[key].update(valor)
+
+    base["schema_version"] = disc.get("schema_version", base["schema_version"])
+    return base
+
+
+def _ler_disc_proposito() -> dict:
+    if not _DISC_PROPOSITO_PATH.exists():
+        return _default_disc_proposito()
+    try:
+        loaded = yaml.safe_load(_DISC_PROPOSITO_PATH.read_text(encoding="utf-8")) or {}
+        return _disc_proposito_sanitizado(loaded)
+    except Exception as exc:
+        logger.warning("[Arquiteto] Falha ao ler disco de propósito: %s", exc)
+        fallback = _default_disc_proposito()
+        try:
+            _salvar_disc_proposito(fallback)
+            logger.info("[Arquiteto] Disco de propósito regenerado automaticamente após falha de parse.")
+        except Exception as save_exc:
+            logger.warning("[Arquiteto] Falha ao regenerar disco de propósito: %s", save_exc)
+        return fallback
+
+
+def _salvar_disc_proposito(disc: dict) -> None:
+    _DISC_PROPOSITO_PATH.write_text(yaml.safe_dump(disc, allow_unicode=True, sort_keys=False), encoding="utf-8")
+
+
+async def _garantir_disc_proposito() -> dict:
+    """Load or initialize the Arquiteto purpose disc on startup."""
+
+    global disc_proposito
+    disc = _disc_proposito_sanitizado(_ler_disc_proposito())
+    if disc != disc_proposito:
+        disc_proposito = disc
+        await asyncio.to_thread(_salvar_disc_proposito, disc_proposito)
+    return disc_proposito
+
+
+async def _atualizar_disc_proposito(current_focus: str, initiative: str = "", contexto: str = "") -> dict:
+    """Update the current focus/initiative in the Arquiteto purpose disc."""
+
+    global disc_proposito
+    disc = _disc_proposito_sanitizado(disc_proposito or _ler_disc_proposito())
+    disc["purpose"]["current_focus"] = current_focus.strip() or disc["purpose"].get("base", current_focus)
+    if initiative:
+        disc["purpose"]["initiative"] = initiative.strip()
+    if contexto:
+        disc["observability"]["last_context"] = contexto.strip()
+    disc["observability"]["last_cycle"] = datetime.now().isoformat()
+    disc["observability"]["health"] = "active"
+    disc_proposito = disc
+    await asyncio.to_thread(_salvar_disc_proposito, disc)
+    return disc
+
+
+def _classificar_intencao(nome: str, proposito: str, contexto: str = "") -> MissionClassification:
+    """Classifica o pedido do Arquiteto e retorna workflow candidates canônicos."""
+
+    texto = _normalizar_texto(" ".join(part for part in (nome, proposito, contexto) if part))
+    candidates = [workflow_match_to_dict(match) for match in match_workflows(texto, limit=5)]
+
+    top_workflow = candidates[0]["workflow"] if candidates else {}
+    top_slug = str(top_workflow.get("slug", ""))
+    top_class = str(top_workflow.get("workflow_class", "")) if top_workflow else ""
+
+    if top_slug in {"agent_birth_materialization", "protocol_51_business_creation", "agent_deployment_isolation", "test_birth_flow"}:
+        mission_class = "construcao"
+    elif top_slug in {"pre_vila_plan_approval", "mission_validation_and_audit"}:
+        mission_class = "validacao"
+    elif top_slug in {"founder_delegation", "system_delegation"}:
+        mission_class = "delegacao"
+    elif top_slug in {"health_monitoring", "cost_monitoring"}:
+        mission_class = "observabilidade"
+    else:
+        if any(token in texto for token in ("criar agente", "novo agente", "materializar", "implantar", "onboarding", "vila")):
+            mission_class = "construcao"
+        elif any(token in texto for token in ("validar", "aprovar", "reprovar", "certificar", "onboarding")):
+            mission_class = "validacao"
+        elif any(token in texto for token in ("health", "saude", "status", "monitorar", "monitoramento", "logs", "log", "porta", "portas", "uptime")):
+            mission_class = "observabilidade"
+        else:
+            mission_class = "ambigua"
+
+    score = sum(int(item.get("score", 0)) for item in candidates[:3])
+    confidence = min(0.95, 0.45 + (0.08 * len(candidates)) + (0.02 * min(score, 10))) if candidates else 0.35
+
+    if mission_class == "construcao":
+        required_neurons = ["na7", "na5", "na9", "na2", "na3", "na4", "na6", "na1"]
+    elif mission_class == "validacao":
+        required_neurons = ["na7", "na5", "na9", "na2", "na6", "na1"]
+    elif mission_class == "observabilidade":
+        required_neurons = ["na7", "na2", "na1"]
+    else:
+        required_neurons = ["na7", "na5", "na9", "na2", "na3", "na4", "na6", "na1"]
+
+    effective_neurons = list(required_neurons)
+    fast_path = mission_class in {"observabilidade"} and len(candidates) <= 1
+    reason_codes = [f"workflow_match:{top_slug or 'none'}", f"workflow_class:{top_class or 'unknown'}"]
+    if mission_class == "construcao":
+        reason_codes.append("intent_creation")
+    elif mission_class == "validacao":
+        reason_codes.append("intent_validation")
+    elif mission_class == "observabilidade":
+        reason_codes.append("intent_observability")
+    else:
+        reason_codes.append("intent_ambiguous")
+
+    return MissionClassification(
+        mission_class=mission_class,
+        workflow_class=top_class or "",
+        confidence=confidence,
+        score=score,
+        required_neurons=required_neurons,
+        effective_neurons=effective_neurons,
+        fast_path=fast_path,
+        reason_codes=reason_codes,
+        workflow_candidates=candidates,
+    )
+
+
+def _append_neurons(base: list[str], extras: list[str]) -> list[str]:
+    for neuron in extras:
+        if neuron not in base:
+            base.append(neuron)
+    return base
+
+
+def _definir_roteamento_hibrido(classificacao: MissionClassification, descricao: str) -> RoutingDecision:
+    """Roteia execução em 3 fases: determinístico por padrão e cognitivo por gatilho."""
+
+    texto = _normalizar_texto(descricao)
+    required_neurons = list(_EXECUTOR_BASE_NEURONS)
+    trigger_reasons: list[str] = []
+
+    if classificacao.mission_class in {"construcao", "validacao", "delegacao"}:
+        _append_neurons(required_neurons, _CONTINUITY_NEURONS)
+        trigger_reasons.append("continuidade_funcional")
+
+    if classificacao.mission_class == "ambigua":
+        trigger_reasons.append("classe_ambigua")
+
+    if classificacao.confidence < _COGNITIVE_CONFIDENCE_THRESHOLD:
+        trigger_reasons.append("confianca_baixa")
+
+    if any(token in texto for token in ("criativo", "criatividade", "narrativa", "design", "persona", "cultura")):
+        trigger_reasons.append("sinal_criativo")
+
+    if any(token in texto for token in ("empatia", "conflito", "alinhamento", "relacional", "humano", "comunicacao")):
+        trigger_reasons.append("sinal_relacional")
+
+    escalate_to_cognitive = any(
+        reason in trigger_reasons
+        for reason in ("classe_ambigua", "confianca_baixa", "sinal_criativo", "sinal_relacional")
+    )
+
+    if escalate_to_cognitive:
+        _append_neurons(required_neurons, _CONTINUITY_NEURONS)
+        _append_neurons(required_neurons, _COGNITIVE_NEURONS)
+        execution_mode: Literal["deterministico", "cognitivo"] = "cognitivo"
+        deterministic_fast_mode = False
+        effective_neurons = list(required_neurons)
+    else:
+        execution_mode = "deterministico"
+        deterministic_fast_mode = True
+        effective_neurons = list(_EXECUTOR_BASE_NEURONS)
+        if not trigger_reasons:
+            trigger_reasons.append("sem_gatilhos_cognitivos")
+
+    return RoutingDecision(
+        execution_mode=execution_mode,
+        deterministic_fast_mode=deterministic_fast_mode,
+        required_neurons=required_neurons,
+        effective_neurons=effective_neurons,
+        trigger_reasons=trigger_reasons,
+    )
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    global dna, cpf_instance, qdrant_client
+    global dna, cpf_instance, qdrant_client, disc_proposito
 
-    logger.info("🔵 Arquiteto inicializando — construtor da civilização.")
+    logger.info("=" * 60)
+    logger.info("🔵 ARQUITETO INICIALIZANDO — construtor da civilização [%s]", _boot_tag())
+    logger.info("=" * 60)
 
     dna_path = Path(__file__).parent / "dna.yaml"
     with open(dna_path, "r", encoding="utf-8") as f:
         dna = yaml.safe_load(f)
     logger.info(f"DNA carregado: {dna['name']}")
+
+    disc_proposito = await _garantir_disc_proposito()
+    dna["disco_proposito"] = disc_proposito
+    logger.info(
+        "Disco de propósito carregado: %s",
+        disc_proposito.get("purpose", {}).get("current_focus", ""),
+    )
 
     qdrant_host = os.getenv("QDRANT_HOST", "http://localhost:6333")
     qdrant_client = QdrantClient(url=qdrant_host, timeout=10)
@@ -62,7 +455,11 @@ async def lifespan(app: FastAPI):
         langfuse = Langfuse(public_key=pk, secret_key=sk, host=host)
 
     cpf_instance = CPF(dna, qdrant_client, langfuse)
-    logger.info("✅ Arquiteto ativo e pronto para criar agentes.")
+    logger.info("✓ CPF (LangGraph) construído. Modelo: %s", dna.get("cpf_modelo_inicial", "desconhecido"))
+    logger.info("Pipeline: NA7→NA5→NA9→[NA2,NA3,NA4,NA6]→NA1")
+    logger.info("=" * 60)
+    logger.info("🟦 ARQUITETO ATIVO — Pronto para criar agentes. API:8100 [%s]", _boot_tag())
+    logger.info("=" * 60)
 
     yield
 
@@ -98,6 +495,207 @@ class CriarAgenteRequest(BaseModel):
 
 class MissaoRequest(BaseModel):
     descricao: str
+    modo_execucao: Literal["auto", "sync", "async"] = "auto"
+
+
+class HostExecRequest(BaseModel):
+    comando: list[str] | str
+    cwd: Optional[str] = None
+    timeout_seconds: Optional[int] = 30
+
+
+async def _executar_checagem_observabilidade() -> dict:
+    """Executa checks objetivos de observabilidade para retorno no próprio POST /missao."""
+
+    health_targets = [
+        "http://localhost:8100/health",
+        "http://founder-oracle:8101/health",
+        "http://founder-caretaker:9002/health",
+        "http://genysis-story:8001/health",
+        "http://person-researcher:8002/health",
+    ]
+
+    async with httpx.AsyncClient(timeout=5.0) as client:
+        endpoint_results: list[dict] = []
+        for url in health_targets:
+            try:
+                response = await client.get(url)
+                body: dict | str
+                try:
+                    body = response.json()
+                except Exception:
+                    body = response.text[:300]
+                endpoint_results.append(
+                    {
+                        "url": url,
+                        "status_code": response.status_code,
+                        "ok": response.status_code == 200,
+                        "body": body,
+                    }
+                )
+            except Exception as exc:
+                endpoint_results.append({"url": url, "status_code": None, "ok": False, "error": str(exc)})
+
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            "docker",
+            "compose",
+            "-f",
+            "infra/docker-compose.yml",
+            "ps",
+            "--format",
+            "json",
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+        )
+        stdout, stderr = await proc.communicate()
+        compose_lines = [line.strip() for line in stdout.decode("utf-8", errors="ignore").splitlines() if line.strip()]
+        containers = []
+        for line in compose_lines:
+            try:
+                payload = json.loads(line)
+                containers.append(
+                    {
+                        "name": payload.get("Name") or payload.get("Names"),
+                        "service": payload.get("Service"),
+                        "state": payload.get("State"),
+                        "status": payload.get("Status"),
+                    }
+                )
+            except Exception:
+                continue
+        compose_result = {
+            "ok": proc.returncode == 0,
+            "exit_code": proc.returncode,
+            "containers": containers,
+            "stderr": stderr.decode("utf-8", errors="ignore")[:300] if proc.returncode != 0 else "",
+        }
+    except Exception as exc:
+        compose_result = {
+            "ok": False,
+            "exit_code": None,
+            "containers": [],
+            "stderr": str(exc),
+        }
+
+    endpoints_ok = all(item.get("ok", False) for item in endpoint_results)
+    zelador_payload = next(
+        (
+            item.get("body", {})
+            for item in endpoint_results
+            if item.get("url") == "http://founder-caretaker:9002/health" and isinstance(item.get("body"), dict)
+        ),
+        {},
+    )
+    zelador_infra_ok = str(zelador_payload.get("infraestrutura", "")).lower() == "saudavel"
+    compose_available = bool(compose_result.get("ok"))
+    overall_ok = endpoints_ok and (compose_available or zelador_infra_ok)
+
+    return {
+        "tipo": "observabilidade_sync",
+        "ok": overall_ok,
+        "health_checks": endpoint_results,
+        "docker_compose_ps": compose_result,
+        "fallback_zelador": {
+            "ok": zelador_infra_ok,
+            "infraestrutura": zelador_payload.get("infraestrutura"),
+            "servicos_up": zelador_payload.get("servicos_up"),
+            "servicos_total": zelador_payload.get("servicos_total"),
+            "motivo": "usado quando docker compose não está disponível no runtime do Arquiteto",
+        },
+    }
+
+
+def _resolver_modo_execucao(req: MissaoRequest, classificacao: MissionClassification, roteamento: RoutingDecision) -> Literal["sync", "async"]:
+    if req.modo_execucao == "sync":
+        return "sync"
+    if req.modo_execucao == "async":
+        return "async"
+    if classificacao.mission_class == "observabilidade" and roteamento.deterministic_fast_mode:
+        return "sync"
+    return "async"
+
+
+async def _processar_missao(
+    missao_id: str,
+    descricao: str,
+    classificacao: MissionClassification,
+    roteamento: RoutingDecision,
+    inicio_perf: float,
+) -> dict:
+    execucao: dict = {"tipo": "nenhuma", "ok": True, "motivo": "sem ação operacional síncrona para esta missão"}
+    try:
+        resultado = await cpf_instance.executar(
+            descricao,
+            required_neurons=roteamento.required_neurons,
+            mission_class=classificacao.mission_class,
+            deterministic_fast_mode=roteamento.deterministic_fast_mode,
+        )
+    except TypeError:
+        resultado = await cpf_instance.executar(descricao)
+
+    if classificacao.mission_class == "observabilidade" and roteamento.deterministic_fast_mode:
+        execucao = await _executar_checagem_observabilidade()
+
+    tempo_total_ms = int((time.perf_counter() - inicio_perf) * 1000)
+    tokens_cpf = int(resultado.get("tokens_cpf", 0) or 0)
+    tokens_breakdown = _token_usage_info(resultado)
+    logger.info(
+        "[Arquiteto] ✅ Missão [%s] concluída. Tempo: %sms. Tokens: %s (prompt=%s completion=%s origem=%s)",
+        missao_id,
+        tempo_total_ms,
+        tokens_cpf,
+        tokens_breakdown.get("prompt_tokens", 0),
+        tokens_breakdown.get("completion_tokens", 0),
+        _token_info(tokens_cpf).get("origem", "desconhecida"),
+    )
+    logger.info("[Arquiteto] Missão [%s] tempo total: %sms", missao_id, tempo_total_ms)
+
+    return {
+        "status": "sucesso",
+        "missao_id": missao_id,
+        "resposta": resultado.get("resposta", ""),
+        "na_ativos": resultado.get("na_ativos", []),
+        "tempo_total_ms": tempo_total_ms,
+        "tokens_cpf": tokens_cpf,
+        "token_usage": tokens_breakdown,
+        "tokens_info": _token_info(tokens_cpf),
+        "tokens_breakdown": tokens_breakdown,
+        "classificacao": asdict(classificacao),
+        "roteamento": asdict(roteamento),
+        "execucao": execucao,
+        "disco_proposito": disc_proposito,
+    }
+
+
+async def _executar_missao_async(
+    missao_id: str,
+    descricao: str,
+    classificacao: MissionClassification,
+    roteamento: RoutingDecision,
+) -> None:
+    _missoes_async[missao_id] = {
+        **_missoes_async.get(missao_id, {}),
+        "status": "em_execucao",
+        "started_at": datetime.now().isoformat(),
+    }
+    inicio_perf = time.perf_counter()
+    try:
+        result = await _processar_missao(missao_id, descricao, classificacao, roteamento, inicio_perf)
+        _missoes_async[missao_id] = {
+            **_missoes_async.get(missao_id, {}),
+            "status": "concluida",
+            "finished_at": datetime.now().isoformat(),
+            "resultado": result,
+        }
+    except Exception as exc:
+        logger.exception("[Arquiteto] ❌ Missão async [%s] falhou: %s", missao_id, exc)
+        _missoes_async[missao_id] = {
+            **_missoes_async.get(missao_id, {}),
+            "status": "falha",
+            "finished_at": datetime.now().isoformat(),
+            "erro": str(exc),
+        }
 
 
 # ── Endpoints ─────────────────────────────────────────────────────────────────
@@ -108,8 +706,48 @@ async def health():
         "status": "vivo",
         "agente": "arquiteto",
         "tipo": "cosmologia",
+        "disco_proposito": disc_proposito.get("purpose", {}).get("current_focus", ""),
         "timestamp": datetime.now().isoformat(),
     }
+
+
+@app.get("/disco-proposito")
+async def get_disco_proposito():
+    """Return the Arquiteto purpose disc."""
+
+    return JSONResponse({"status": "ok", "disco_proposito": disc_proposito or _ler_disc_proposito()})
+
+
+@app.post("/executar-host")
+async def executar_host(req: HostExecRequest):
+    """Executa comando no host/processo do Arquiteto, sujeito a policy de segurança."""
+
+    if not host_exec_enabled():
+        raise HTTPException(status_code=403, detail="Execução de comandos desabilitada.")
+
+    try:
+        resultado = executar_comando_host(
+            req.comando,
+            cwd=req.cwd,
+            timeout_seconds=req.timeout_seconds or 30,
+        )
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=str(exc))
+
+    logger.info("[Arquiteto] Comando host executado: %s", resultado.comando)
+    return JSONResponse({"status": "executado", **resultado.as_dict()})
+
+
+@app.patch("/disco-proposito")
+async def atualizar_disco_proposito(req: DiscoPropositoRequest):
+    """Update the Arquiteto purpose disc focus and initiative."""
+
+    disc = await _atualizar_disc_proposito(req.current_focus, req.initiative, req.contexto)
+    return JSONResponse({"status": "ok", "disco_proposito": disc})
 
 
 @app.post("/criar-agente")
@@ -124,9 +762,41 @@ async def criar_agente(req: CriarAgenteRequest):
     """
     from shared.arquiteto.neuro_generator import NeuroGenerator
 
+    inicio_perf = time.perf_counter()
     nome_final = _resolver_nome_agente(req.nome, req.tipo)
     porta_final = _resolver_porta(req.porta, req.tipo)
+    classificacao = _classificar_intencao(nome_final, req.proposito, req.contexto)
+    await _atualizar_disc_proposito(
+        current_focus=f"Materializar agente {nome_final} ({req.tipo})",
+        initiative=f"Tomar iniciativa para criar {req.tipo} alinhado ao propósito validado.",
+        contexto=req.contexto,
+    )
     logger.info(f"[Arquiteto] Criando agente: {nome_final} (tipo={req.tipo}, porta={porta_final})")
+    logger.info(
+        "[Arquiteto] Classificação: class=%s | workflow_class=%s | effective_neurons=%s | confidence=%.2f | score=%s",
+        classificacao.mission_class,
+        classificacao.workflow_class,
+        ",".join(classificacao.effective_neurons),
+        classificacao.confidence,
+        classificacao.score,
+    )
+
+    validacao_oraculo = await _validar_proposito_com_oraculo(
+        nome=nome_final,
+        proposito=req.proposito,
+        contexto=req.contexto,
+    )
+    if not validacao_oraculo.get("aprovado", False):
+        return JSONResponse(
+            status_code=400,
+            content={
+                "status": "bloqueado_por_oraculo",
+                "motivo": "validação de propósito reprovada",
+                "agente": nome_final,
+                "validacao_oraculo": validacao_oraculo,
+                "timestamp": datetime.now().isoformat(),
+            },
+        )
 
     # Montar DNA completo
     agente_dna = {
@@ -188,12 +858,18 @@ async def criar_agente(req: CriarAgenteRequest):
         "agente": nome_final,
         "tipo": req.tipo,
         "porta": porta_final,
+        "validacao_oraculo": validacao_oraculo,
+        "classificacao": asdict(classificacao),
+        "workflow_candidates": classificacao.workflow_candidates,
         "arquivos_criados": resultado["total_files"] + (1 if cpf_gerado else 0),
+        "disc_file": resultado.get("disc_file"),
+        "disco_proposito": disc_proposito,
         "neuro_files": resultado["neuro_files"],
         "dna_file": resultado["dna_file"],
         "api_file": resultado["api_file"],
         "cpf_file": cpf_gerado,
         "implantacao": implantacao,
+        "tempo_total_ms": int((time.perf_counter() - inicio_perf) * 1000),
         "proximo_passo": f"Aguardar implantação do Zelador e validar http://localhost:{porta_final}/health",
         "timestamp": datetime.now().isoformat(),
     })
@@ -205,15 +881,71 @@ async def receber_missao(req: MissaoRequest):
     if not req.descricao or len(req.descricao.strip()) < 3:
         raise HTTPException(status_code=400, detail="Missão inválida.")
 
+    missao_id = _next_missao_id()
+    logger.info("[Arquiteto] 📩 Nova missão recebida [%s]: '%s' [%s]", missao_id, req.descricao, _boot_tag())
+    inicio_perf = time.perf_counter()
+    classificacao = _classificar_intencao("", req.descricao, "")
+    roteamento = _definir_roteamento_hibrido(classificacao, req.descricao)
+    logger.info(
+        "[Arquiteto] Classificação: class=%s | workflow_class=%s | effective_neurons=%s | required_neurons=%s | confidence=%.2f | score=%d",
+        classificacao.mission_class,
+        classificacao.workflow_class or "unknown",
+        ",".join(roteamento.effective_neurons) or "-",
+        ",".join(roteamento.required_neurons) or "-",
+        classificacao.confidence,
+        classificacao.score,
+    )
+    logger.info(
+        "[Arquiteto] Roteamento: modo=%s | mission_class=%s | fast_path=%s | gatilhos=%s",
+        roteamento.execution_mode,
+        classificacao.mission_class,
+        roteamento.deterministic_fast_mode,
+        ",".join(roteamento.trigger_reasons) or "-",
+    )
+    await _atualizar_disc_proposito(
+        current_focus=f"Processar missão: {req.descricao}",
+        initiative="Tomar iniciativa para orientar a criação com propósito e viabilidade.",
+        contexto=req.descricao,
+    )
+    modo_execucao = _resolver_modo_execucao(req, classificacao, roteamento)
+    logger.info("[Arquiteto] Dispatch: modo_execucao=%s | solicitado=%s", modo_execucao, req.modo_execucao)
+
     try:
-        resultado = await cpf_instance.executar(req.descricao)
-        return JSONResponse({
-            "status": "sucesso",
-            "resposta": resultado.get("resposta", ""),
-            "na_ativos": resultado.get("na_ativos", []),
-        })
+        if modo_execucao == "async":
+            _missoes_async[missao_id] = {
+                "status": "na_fila",
+                "created_at": datetime.now().isoformat(),
+                "descricao": req.descricao,
+                "classificacao": asdict(classificacao),
+                "roteamento": asdict(roteamento),
+            }
+            asyncio.create_task(_executar_missao_async(missao_id, req.descricao, classificacao, roteamento))
+            return JSONResponse(
+                status_code=202,
+                content={
+                    "status": "aceita",
+                    "missao_id": missao_id,
+                    "modo_execucao": "async",
+                    "status_url": f"/missoes/{missao_id}",
+                    "classificacao": asdict(classificacao),
+                    "roteamento": asdict(roteamento),
+                },
+            )
+
+        payload = await _processar_missao(missao_id, req.descricao, classificacao, roteamento, inicio_perf)
+        payload["modo_execucao"] = "sync"
+        return JSONResponse(payload)
     except Exception as e:
+        logger.exception("[Arquiteto] ❌ Missão [%s] falhou: %s", missao_id, e)
         raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.get("/missoes/{missao_id}")
+async def status_missao(missao_id: str):
+    payload = _missoes_async.get(missao_id)
+    if payload is None:
+        raise HTTPException(status_code=404, detail="Missão não encontrada.")
+    return JSONResponse({"missao_id": missao_id, **payload})
 
 
 @app.get("/dna")
@@ -221,15 +953,51 @@ async def retornar_dna():
     return dna
 
 
+@app.get("/workflows")
+async def listar_workflows(scope: str | None = None, workflow_class: str | None = None):
+    """Lista o catálogo formal de workflows do Nexus para apoiar o Arquiteto."""
+
+    workflows = list_workflows(scope=scope, workflow_class=workflow_class)
+    return JSONResponse(
+        {
+            "status": "ok",
+            "summary": workflow_catalog_summary(),
+            "workflows": [workflow_to_dict(workflow) for workflow in workflows],
+        }
+    )
+
+
+@app.get("/workflows/match")
+async def procurar_workflows(descricao: str, limit: int = 5):
+    """Retorna workflows candidatos para um texto livre do Arquiteto."""
+
+    matches = [workflow_match_to_dict(match) for match in match_workflows(descricao, limit=limit)]
+    return JSONResponse(
+        {
+            "status": "ok",
+            "descricao": descricao,
+            "matches": matches,
+        }
+    )
+
+
 # ── Helpers ───────────────────────────────────────────────────────────────────
 
 def _modelo_para_qi(qi_nivel: str) -> str:
     """CPF model selection based on qi_nivel."""
+    if _usa_ollama_direto():
+        return {
+            "baixo": "phi3:mini",
+            "medio": "mistral:7b",
+            "alto": "qwen2.5:7b",
+            "genius": "qwen2.5:7b",
+        }.get(qi_nivel, "mistral:7b")
+
     return {
-        "baixo":  "phi3-local",
-        "medio":  "mistral-local",
-        "alto":   "mistral-local",    # → claude-haiku when credits available
-        "genius": "mistral-local",    # → claude-sonnet when credits available
+        "baixo": "phi3-local",
+        "medio": "mistral-local",
+        "alto": "mistral-local",
+        "genius": "mistral-local",
     }.get(qi_nivel, "mistral-local")
 
 
@@ -416,6 +1184,55 @@ async def _solicitar_implantacao_zelador(nome: str, tipo: str, porta: int) -> di
         }
 
 
+async def _validar_proposito_com_oraculo(nome: str, proposito: str, contexto: str) -> dict:
+    """Consulta o Oráculo antes da materialização de qualquer agente."""
+    oraculo_url = os.getenv("ORACULO_URL", "http://founder-oracle:8101")
+    oraculo_timeout_seconds = float(os.getenv("ARQUITETO_ORACULO_TIMEOUT_SECONDS", "45"))
+    payload = {
+        "nome": nome,
+        "proposito": proposito,
+        "contexto": contexto,
+    }
+
+    try:
+        async with httpx.AsyncClient(timeout=oraculo_timeout_seconds) as client:
+            response = await client.post(f"{oraculo_url}/validar-proposito", json=payload)
+            body = response.json() if response.content else {}
+
+        if response.status_code >= 400:
+            detalhe = body if isinstance(body, dict) else {"detail": str(body)}
+            raise HTTPException(
+                status_code=503,
+                detail={
+                    "status": "falha_validacao_oraculo",
+                    "mensagem": "Oráculo indisponível para validar propósito",
+                    "oraculo_url": oraculo_url,
+                    "resposta": detalhe,
+                },
+            )
+
+        return {
+            "aprovado": bool(body.get("aprovado", False)),
+            "avaliacao": body.get("avaliacao", ""),
+            "justificativa": body.get("justificativa", ""),
+            "raw": body,
+        }
+    except HTTPException:
+        raise
+    except Exception as exc:
+        logger.warning(f"[Arquiteto] Falha ao consultar Oráculo: {exc}")
+        raise HTTPException(
+            status_code=503,
+            detail={
+                "status": "falha_validacao_oraculo",
+                "mensagem": "Oráculo indisponível para validar propósito",
+                "oraculo_url": oraculo_url,
+                "erro": str(exc),
+            },
+        )
+
+
 if __name__ == "__main__":
     import uvicorn
-    uvicorn.run(app, host="0.0.0.0", port=int(os.getenv("ARQUITETO_PORT", "8100")))
+    access_log_enabled = os.getenv("NEXUS_UVICORN_ACCESS_LOG", "false").strip().lower() in {"1", "true", "yes", "on"}
+    uvicorn.run(app, host="0.0.0.0", port=int(os.getenv("ARQUITETO_PORT", "8100")), access_log=access_log_enabled)

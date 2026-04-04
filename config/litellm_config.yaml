@@ -1,173 +1,152 @@
 model_list:
   # ═══════════════════════════════════════════════════════════════
-  # MODO LOCAL — redireciona nomes Claude → Ollama (sem créditos)
-  # Comentar estas entradas para voltar a usar a API Anthropic real
+  # MODO QWEN ÚNICO
+  # Todos os aliases existentes são mantidos por compatibilidade,
+  # mas roteados exclusivamente para Ollama qwen2.5:7b.
   # ═══════════════════════════════════════════════════════════════
-  - model_name: claude-sonnet-4-6
+  - model_name: qwen-local
     litellm_params:
-      model: openrouter/anthropic/claude-sonnet-4.6
-      api_key: os.environ/OPENROUTER_API_KEY
-      max_tokens: 2048
+      model: ollama/qwen2.5:7b
+      api_base: http://host.docker.internal:11434
+      timeout: 300
 
-  - model_name: claude-opus-4-6
+  - model_name: flynn-cpf
     litellm_params:
-      model: openrouter/anthropic/claude-sonnet-4.6
-      api_key: os.environ/OPENROUTER_API_KEY
-      max_tokens: 2048
+      model: ollama/qwen2.5:7b
+      api_base: http://host.docker.internal:11434
+      timeout: 300
 
-  - model_name: claude-haiku-4-5-20251001
-    litellm_params:
-      model: openrouter/anthropic/claude-sonnet-4.6
-      api_key: os.environ/OPENROUTER_API_KEY
-      max_tokens: 2048
-
-  - model_name: claude-3-5-sonnet-20241022
-    litellm_params:
-      model: openrouter/anthropic/claude-sonnet-4.6
-      api_key: os.environ/OPENROUTER_API_KEY
-      max_tokens: 2048
-
-  - model_name: claude-3-5-haiku-20241022
-    litellm_params:
-      model: openrouter/anthropic/claude-sonnet-4.6
-      api_key: os.environ/OPENROUTER_API_KEY
-      max_tokens: 2048
-
-  # ═══════════════════════════════════════════════════════════════
-  # ANTHROPIC - Claude via API Nativa
-  # ═══════════════════════════════════════════════════════════════
-  - model_name: claude-haiku
-    litellm_params:
-      model: claude-haiku-4-5-20251001
-      api_key: os.environ/ANTHROPIC_API_KEY
-
-  - model_name: claude-sonnet
-    litellm_params:
-      model: claude-sonnet-4-6
-      api_key: os.environ/ANTHROPIC_API_KEY
-
-  - model_name: claude-opus
-    litellm_params:
-      model: claude-opus-4-6
-      api_key: os.environ/ANTHROPIC_API_KEY
-
-  # ═══════════════════════════════════════════════════════════════
-  # BLACKBOX AI - Claude via Proxy
-  # ═══════════════════════════════════════════════════════════════
-  - model_name: bb-claude-sonnet
-    litellm_params:
-      model: openai/anthropic/claude-sonnet-4-5
-      api_base: https://api.blackbox.ai/v1
-      api_key: os.environ/BLACKBOX_API_KEY
-
-  - model_name: bb-deepseek-free
-    litellm_params:
-      model: openai/deepseek/deepseek-chat:free
-      api_base: https://api.blackbox.ai/v1
-      api_key: os.environ/BLACKBOX_API_KEY
-
-  # ═══════════════════════════════════════════════════════════════
-  # OPENROUTER - Múltiplos Modelos (Protocolo de Desafio)
-  # ═══════════════════════════════════════════════════════════════
-  - model_name: or-claude-sonnet
-    litellm_params:
-      model: anthropic/claude-3.5-sonnet
-      api_base: https://openrouter.ai/api/v1
-      api_key: os.environ/OPENROUTER_API_KEY
-
-  - model_name: or-gpt4-turbo
-    litellm_params:
-      model: openai/gpt-4-turbo
-      api_base: https://openrouter.ai/api/v1
-      api_key: os.environ/OPENROUTER_API_KEY
-
-  - model_name: or-gemini-flash
-    litellm_params:
-      model: openrouter/google/gemini-flash-1.5
-      api_base: https://openrouter.ai/api/v1
-      api_key: os.environ/OPENROUTER_API_KEY
-
-  # ═══════════════════════════════════════════════════════════════
-  # FLYNN — Gemini Flash (gratuito) → Blackbox DeepSeek (free) → qwen2.5:7b local
-  # Cadeia de 3 níveis garante que NA1 sempre terá resposta
-  # ═══════════════════════════════════════════════════════════════
   - model_name: flynn-primary
     litellm_params:
-      model: gemini/gemini-2.0-flash
-      api_key: os.environ/GEMINI_API_KEY
-      timeout: 60
+      model: ollama/qwen2.5:7b
+      api_base: http://host.docker.internal:11434
+      timeout: 300
 
-  # Nível 2: Blackbox DeepSeek free (cloud, sem quota Gemini)
   - model_name: flynn-fallback
     litellm_params:
-      model: openai/deepseek/deepseek-chat:free
-      api_base: https://api.blackbox.ai/v1
-      api_key: os.environ/BLACKBOX_API_KEY
-      timeout: 90
+      model: ollama/qwen2.5:7b
+      api_base: http://host.docker.internal:11434
+      timeout: 300
 
-  # Nível 3: qwen2.5:7b local — sempre disponível, sem dependência cloud
   - model_name: flynn-fallback-local
     litellm_params:
       model: ollama/qwen2.5:7b
       api_base: http://host.docker.internal:11434
       timeout: 300
 
-  # flynn-cpf: tenta Gemini → Blackbox → local
-  - model_name: flynn-cpf
-    litellm_params:
-      model: gemini/gemini-2.0-flash
-      api_key: os.environ/GEMINI_API_KEY
-      timeout: 60
-
-  - model_name: or-deepseek
-    litellm_params:
-      model: deepseek/deepseek-chat
-      api_base: https://openrouter.ai/api/v1
-      api_key: os.environ/OPENROUTER_API_KEY
-
-  # ═══════════════════════════════════════════════════════════════
-  # OLLAMA - Modelos Locais (NeuroAgentes NA2-NA7)
-  # ═══════════════════════════════════════════════════════════════
-  - model_name: mistral-local
-    litellm_params:
-      model: ollama/mistral:7b
-      api_base: http://host.docker.internal:11434
-
-  - model_name: deepseek-coder-local
-    litellm_params:
-      model: ollama/deepseek-coder:6.7b
-      api_base: http://host.docker.internal:11434
-
-  - model_name: qwen-local
-    litellm_params:
-      model: ollama/mistral:7b
-      api_base: http://host.docker.internal:11434
-
-  - model_name: phi3-local
-    litellm_params:
-      model: ollama/phi3:mini
-      api_base: http://host.docker.internal:11434
-
-  - model_name: nomic-embed
-    litellm_params:
-      model: ollama/nomic-embed-text
-      api_base: http://host.docker.internal:11434
-    model_info:
-      mode: embedding
-
-  # ═══════════════════════════════════════════════════════════════
-  # NA-FAST — NAs auxiliares (NA2-NA6): phi3:mini local, rápido e leve
-  # Reserva o modelo principal (Gemini/mistral:7b) apenas para NA1
-  # ═══════════════════════════════════════════════════════════════
   - model_name: na-fast
     litellm_params:
-      model: ollama/phi3:mini
+      model: ollama/qwen2.5:7b
       api_base: http://host.docker.internal:11434
+      timeout: 300
 
   - model_name: na-fast-fallback
     litellm_params:
       model: ollama/qwen2.5:7b
       api_base: http://host.docker.internal:11434
+      timeout: 300
+
+  - model_name: mistral-local
+    litellm_params:
+      model: ollama/qwen2.5:7b
+      api_base: http://host.docker.internal:11434
+      timeout: 300
+
+  - model_name: deepseek-coder-local
+    litellm_params:
+      model: ollama/qwen2.5:7b
+      api_base: http://host.docker.internal:11434
+      timeout: 300
+
+  - model_name: phi3-local
+    litellm_params:
+      model: ollama/qwen2.5:7b
+      api_base: http://host.docker.internal:11434
+      timeout: 300
+
+  - model_name: claude-haiku
+    litellm_params:
+      model: ollama/qwen2.5:7b
+      api_base: http://host.docker.internal:11434
+      timeout: 300
+
+  - model_name: claude-sonnet
+    litellm_params:
+      model: ollama/qwen2.5:7b
+      api_base: http://host.docker.internal:11434
+      timeout: 300
+
+  - model_name: claude-opus
+    litellm_params:
+      model: ollama/qwen2.5:7b
+      api_base: http://host.docker.internal:11434
+      timeout: 300
+
+  - model_name: claude-sonnet-4-6
+    litellm_params:
+      model: ollama/qwen2.5:7b
+      api_base: http://host.docker.internal:11434
+      timeout: 300
+
+  - model_name: claude-opus-4-6
+    litellm_params:
+      model: ollama/qwen2.5:7b
+      api_base: http://host.docker.internal:11434
+      timeout: 300
+
+  - model_name: claude-haiku-4-5-20251001
+    litellm_params:
+      model: ollama/qwen2.5:7b
+      api_base: http://host.docker.internal:11434
+      timeout: 300
+
+  - model_name: claude-3-5-sonnet-20241022
+    litellm_params:
+      model: ollama/qwen2.5:7b
+      api_base: http://host.docker.internal:11434
+      timeout: 300
+
+  - model_name: claude-3-5-haiku-20241022
+    litellm_params:
+      model: ollama/qwen2.5:7b
+      api_base: http://host.docker.internal:11434
+      timeout: 300
+
+  - model_name: bb-claude-sonnet
+    litellm_params:
+      model: ollama/qwen2.5:7b
+      api_base: http://host.docker.internal:11434
+      timeout: 300
+
+  - model_name: bb-deepseek-free
+    litellm_params:
+      model: ollama/qwen2.5:7b
+      api_base: http://host.docker.internal:11434
+      timeout: 300
+
+  - model_name: or-claude-sonnet
+    litellm_params:
+      model: ollama/qwen2.5:7b
+      api_base: http://host.docker.internal:11434
+      timeout: 300
+
+  - model_name: or-gpt4-turbo
+    litellm_params:
+      model: ollama/qwen2.5:7b
+      api_base: http://host.docker.internal:11434
+      timeout: 300
+
+  - model_name: or-gemini-flash
+    litellm_params:
+      model: ollama/qwen2.5:7b
+      api_base: http://host.docker.internal:11434
+      timeout: 300
+
+  - model_name: or-deepseek
+    litellm_params:
+      model: ollama/qwen2.5:7b
+      api_base: http://host.docker.internal:11434
+      timeout: 300
 
 general_settings:
   drop_params: true
@@ -193,13 +172,9 @@ litellm_settings:
   # Logging
   set_verbose: false
 
-# Flynn fallback em 3 níveis: Gemini → Blackbox DeepSeek → qwen2.5 local
-# na-fast: phi3:mini → qwen2.5:7b (se phi3 indisponível)
+# Modo único local: todos os aliases apontam para qwen2.5:7b.
 router_settings:
-  fallbacks:
-    - {"flynn-cpf": ["flynn-fallback", "flynn-fallback-local"]}
-    - {"flynn-primary": ["flynn-fallback", "flynn-fallback-local"]}
-    - {"na-fast": ["na-fast-fallback"]}
+  fallbacks: []
   num_retries: 1
   retry_after: 0
   timeout: 300

@@ -1,0 +1,35 @@
+version: 1
+agent: arquiteto
+scope:
+  observabilidade:
+    objective: "Executar checks de saúde e logs sem inventar stacks, sensores ou endpoints inexistentes."
+    allowed_health_endpoints:
+      - "GET http://localhost:8100/health (arquiteto)"
+      - "GET http://localhost:8101/health (oraculo)"
+      - "GET http://localhost:9002/health (zelador)"
+      - "GET http://localhost:8001/health (story)"
+      - "GET http://localhost:8002/health (researcher)"
+    docker_compose_files:
+      - "infra/docker-compose-core-infra.yml"
+      - "infra/docker-compose.yml"
+      - "infra/docker-compose-core-programs.yml"
+      - "infra/docker-compose-world.yml"
+      - "infra/docker-compose-onboarding.yml"
+    operational_commands:
+      - "docker compose -f infra/docker-compose-core-infra.yml ps"
+      - "docker compose -f infra/docker-compose.yml ps"
+      - "docker compose -f infra/docker-compose-core-programs.yml ps"
+      - "docker compose -f infra/docker-compose-world.yml ps"
+      - "docker logs founder-architect --tail 120"
+    response_contract:
+      max_steps: 5
+      style: "objetivo"
+      require_explicit_limits: true
+      fallback_when_missing_context: "Contexto operacional insuficiente no playbook local para executar este passo."
+    forbidden_patterns:
+      - "sensores biométricos"
+      - "SIEM corporativo"
+      - "MLP"
+      - "LSTM"
+      - "Elasticsearch como requisito padrão"
+      - "endpoints não existentes no workspace"

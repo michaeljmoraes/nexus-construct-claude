@@ -22,11 +22,12 @@
 * { margin:0; padding:0; box-sizing:border-box; }
 html,body { height:100vh; overflow:hidden; }
 body {
-  background:var(--bg);
-  color:var(--text);
+  background:radial-gradient(1200px 700px at 20% -10%,#0f2a46 0%,transparent 55%),
+             linear-gradient(180deg,var(--bg2),var(--bg));
   font-family:'Courier New',monospace;
   display:flex;
   flex-direction:column;
+  color:var(--text);
 }
 body::after {
   content:''; position:fixed; inset:0; pointer-events:none; z-index:9999;
@@ -131,6 +132,7 @@ body::after {
 .term-title { font-size:10px; letter-spacing:3px; color:var(--cyan); }
 .term-title::before { content:'◆ '; color:var(--orange); font-size:8px; }
 .term-indicators { display:flex; gap:5px; }
+.term-actions { display:flex; gap:6px; margin-right:8px; }
 .ind { padding:2px 7px; border:1px solid var(--bdr); font-size:7px; letter-spacing:1px; }
 .ind.online { border-color:rgba(0,255,136,.4); color:var(--green); }
 .ind.proc { border-color:rgba(0,212,255,.4); color:var(--cyan); animation:blink 1s infinite; }
@@ -162,9 +164,14 @@ body::after {
 .chat-in::placeholder { color:var(--tdim); opacity:.5; }
 .btn-send { padding:0 15px; height:40px; background:linear-gradient(135deg,rgba(255,119,0,.18),rgba(255,119,0,.08)); border:1px solid var(--orange); color:var(--orange); font-family:'Courier New',monospace; font-size:10px; letter-spacing:2px; cursor:pointer; transition:all .2s; flex-shrink:0; }
 .btn-send:hover { background:rgba(255,119,0,.28); box-shadow:0 0 10px rgba(255,119,0,.3); }
+.mini-btn { height:20px; padding:0 8px; border:1px solid var(--bdr); background:rgba(0,212,255,.06); color:var(--tdim); font-size:8px; letter-spacing:1px; cursor:pointer; }
+.mini-btn:hover { border-color:var(--cyan); color:var(--cyan); }
+.mini-btn.danger { border-color:rgba(255,68,85,.35); color:#ff8895; background:rgba(255,68,85,.06); }
+.mini-btn.danger:hover { border-color:#ff4455; color:#ff4455; }
 .bottom-panels { display:grid; grid-template-columns:1fr 1fr; height:230px; flex-shrink:0; border-top:1px solid var(--bdr); }
 .pnl-hdr { padding:5px 10px; font-size:8px; letter-spacing:2px; color:var(--cyan); background:rgba(0,212,255,.04); border-bottom:1px solid var(--bdr); display:flex; align-items:center; gap:6px; flex-shrink:0; }
 .pnl-hdr::before { content:'◆'; color:var(--orange); font-size:6px; }
+.pnl-actions { margin-left:auto; display:flex; gap:6px; }
 .mission-portal { border-right:1px solid var(--bdr); display:flex; flex-direction:column; overflow:hidden; }
 .scan-in-row { padding:6px 8px; display:flex; gap:5px; flex-shrink:0; border-bottom:1px solid var(--bdr); }
 .scan-in { flex:1; background:rgba(0,212,255,.03); border:1px solid var(--bdr); color:var(--text); font-family:'Courier New',monospace; font-size:11px; padding:5px 8px; outline:none; }
@@ -316,6 +323,9 @@ tbody tr:hover td { background:rgba(0,212,255,.06); color:var(--text); }
   font-size:11px; color:var(--tdim); line-height:1.55; padding:2px 0;
   border-bottom:1px solid rgba(0,212,255,.04); word-break:break-word;
 }
+.mm-na-entry.compact { color:var(--text); }
+.mm-na-entry.muted { color:var(--tdim); font-style:italic; }
+.mm-na-entry:last-child { border-bottom:none; }
 .mm-meta {
   font-size:10px; color:var(--tdim); border-top:1px solid var(--bdr);
   padding-top:8px; display:flex; gap:16px; flex-wrap:wrap;
@@ -418,9 +428,15 @@ tbody tr:hover td { background:rgba(0,212,255,.06); color:var(--text); }
     <div class="master-terminal">
       <div class="term-header">
         <div class="term-title">CANAL DE DIÁLOGO — MASTER TERMINAL</div>
-        <div class="term-indicators">
-          <div class="ind online" id="ind-online">FLYNN ONLINE</div>
-          <div class="ind proc" id="ind-proc" style="display:none">PROCESSANDO</div>
+        <div style="display:flex;align-items:center">
+          <div class="term-actions">
+            <button class="mini-btn" id="btn-clear-chat">LIMPAR CHAT</button>
+            <button class="mini-btn danger" id="btn-clear-all">LIMPAR TUDO</button>
+          </div>
+          <div class="term-indicators">
+            <div class="ind online" id="ind-online">FLYNN ONLINE</div>
+            <div class="ind proc" id="ind-proc" style="display:none">PROCESSANDO</div>
+          </div>
         </div>
       </div>
       <div class="chat-msgs" id="chat-msgs">
@@ -442,7 +458,7 @@ tbody tr:hover td { background:rgba(0,212,255,.06); color:var(--text); }
     </div>
     <div class="bottom-panels">
       <div class="mission-portal">
-        <div class="pnl-hdr">PRÉ-VÔO — PLANEJAMENTO DE MISSÃO <span style="font-size:9px;color:var(--tdim);letter-spacing:.5px;margin-left:6px">analise antes de enviar ao Flynn</span></div>
+        <div class="pnl-hdr">PRÉ-VÔO — PLANEJAMENTO DE MISSÃO <span style="font-size:9px;color:var(--tdim);letter-spacing:.5px;margin-left:6px">analise antes de enviar ao Flynn</span><div class="pnl-actions"><button class="mini-btn" id="btn-view-plan">VER PLANO</button><button class="mini-btn" id="btn-clear-prevoo">LIMPAR</button></div></div>
         <div class="scan-in-row">
           <input class="scan-in" id="scan-in" type="text" placeholder="Descreva a missão para analisar impacto antes de executar..." />
           <button class="btn-scan" id="btn-scan">⬡ ANALISAR</button>
@@ -455,12 +471,12 @@ tbody tr:hover td { background:rgba(0,212,255,.06); color:var(--text); }
         </div>
       </div>
       <div class="mission-table-pnl">
-        <div class="pnl-hdr">TABELA DE MISSÕES E TELEMETRIA</div>
+        <div class="pnl-hdr">TABELA DE MISSÕES E TELEMETRIA<div class="pnl-actions"><button class="mini-btn" id="btn-clear-missoes">LIMPAR</button></div></div>
         <div class="tbl-scroll">
           <table>
-            <thead><tr><th>ID</th><th>MISSÃO</th><th>STATUS</th><th>NAs</th><th>OBS</th></tr></thead>
+            <thead><tr><th>ID</th><th>MISSÃO</th><th>STATUS</th><th>NAs</th><th>TEMPO</th><th>OBS</th></tr></thead>
             <tbody id="missions-tbody">
-              <tr><td colspan="5" style="text-align:center;color:var(--tdim);padding:10px">Carregando...</td></tr>
+              <tr><td colspan="6" style="text-align:center;color:var(--tdim);padding:10px">Carregando...</td></tr>
             </tbody>
           </table>
         </div>
@@ -489,6 +505,7 @@ tbody tr:hover td { background:rgba(0,212,255,.06); color:var(--text); }
       <button class="ctrl-btn pause" onclick="pausar()">⏸ PAUSAR &amp; SALVAR ESTADO</button>
       <button class="ctrl-btn resume" onclick="retomar()">▶ RETOMAR DO CHECKPOINT</button>
       <button class="ctrl-btn stop" onclick="pararCiclo()">■ PARAR CICLO AUTÔNOMO</button>
+      <button class="ctrl-btn" style="border-color:rgba(0,255,136,.35);color:var(--green);background:rgba(0,255,136,.05)" onclick="monitorTravamentos()">◎ MONITORAR TRAVAMENTOS</button>
       <div class="cycle-row">
         <span class="clbl">CICLO:</span>
         <input class="cin" id="cycle-in" type="number" value="30" min="1" />
@@ -511,17 +528,22 @@ tbody tr:hover td { background:rgba(0,212,255,.06); color:var(--text); }
 
 <script>
 const NEURONS = [
-  { id:'na8', n:1, name:'PROPÓSITO',    sub:'Consciência',    color:'#ff8800', func:'Alinhamento da missão com a diretiva de longo prazo de Delphus.' },
-  { id:'na2', n:2, name:'LÓGICA',       sub:'Técnico',        color:'#4488ff', func:'Cálculo de viabilidade técnica e caminhos de execução.' },
-  { id:'na5', n:3, name:'MEMÓRIA',      sub:'Akáshico',       color:'#bb44ff', func:'Recuperação de logs de encarnações anteriores para evitar erros repetidos.' },
-  { id:'na3', n:4, name:'ESTRATÉGIA',   sub:'Intuitivo',      color:'#44ff88', func:'Planejamento de alocação de clones e priorização de tarefas.' },
-  { id:'na4', n:5, name:'PERCEPÇÃO',    sub:'Emocional',      color:'#ff4455', func:'Monitoramento de ameaças do Agente Smith ou instabilidade de rede.' },
-  { id:'na7', n:6, name:'ÉTICA',        sub:'Constitucional', color:'#44ffcc', func:'Verificação de conformidade com os 3 pilares metodológicos.' },
-  { id:'na6', n:7, name:'CRIATIVIDADE', sub:'Executor',       color:'#99cc44', func:'Geração de soluções não convencionais para bloqueios técnicos.' },
-  { id:'na1', n:8, name:'INTEGRAÇÃO',   sub:'CPF / Alma',     color:'#ffd700', func:'Síntese final dos outputs de todos os neurônios em resposta coesa para Delphus.' },
+  { id:'na1', n:1, name:'INTEGRAÇÃO', sub:'CPF / Alma', color:'#ffd700', func:'Síntese final dos sinais e resposta integrada ao Delphus.' },
+  { id:'na2', n:2, name:'TÉCNICO', sub:'Lógica', color:'#4488ff', func:'Análise técnica e resultado determinístico local quando aplicável.' },
+  { id:'na3', n:3, name:'INTUITIVO', sub:'Estratégia', color:'#44ff88', func:'Padrões, estratégia e caminhos alternativos.' },
+  { id:'na4', n:4, name:'EMOCIONAL', sub:'Contexto', color:'#ff4455', func:'Leitura de contexto humano e impacto relacional.' },
+  { id:'na5', n:5, name:'MEMÓRIA', sub:'Akáshico', color:'#bb44ff', func:'Recuperação de memória semântica e contexto histórico.' },
+  { id:'na6', n:6, name:'EXECUTOR', sub:'Ação', color:'#99cc44', func:'Transforma análise em plano de execução objetivo.' },
+  { id:'na7', n:7, name:'PRIMITIVO', sub:'Segurança', color:'#44ffcc', func:'Validação básica, segurança e gatilhos defensivos.' },
+  { id:'na8', n:8, name:'CONSCIÊNCIA', sub:'Estado', color:'#ff8800', func:'Sincroniza estado operacional e continuidade de contexto.' },
 ];
 const nLogs = {};
 NEURONS.forEach(n => nLogs[n.id] = []);
+const CHAT_STORAGE_KEY = 'flynn.panel.chat.v1';
+const PREVOO_STORAGE_KEY = 'flynn.panel.prevoo.v1';
+const PREVOO_PLAN_STORAGE_KEY = 'flynn.panel.prevoo.plan.v1';
+const MISSOES_STORAGE_KEY = 'flynn.panel.missoes.v1';
+let chatHistory = [];
 
 /* Build neurons grid */
 const grid = document.getElementById('neurons-grid');
@@ -601,6 +623,29 @@ setInterval(tick,1000); tick();
 
 /* API */
 let flynnOnline=false;
+let missionRunning = false;
+let missionPollTimer = null;
+let missionPollUntil = 0;
+
+function startMissionFastPolling(durationMs = 90000) {
+  missionPollUntil = Math.max(missionPollUntil, Date.now() + durationMs);
+  if (missionPollTimer) return;
+
+  missionPollTimer = setInterval(async () => {
+    await fetchEstado();
+    await fetchLog();
+    if (!missionRunning && Date.now() > missionPollUntil) {
+      stopMissionFastPolling();
+    }
+  }, 1500);
+}
+
+function stopMissionFastPolling() {
+  if (!missionPollTimer) return;
+  clearInterval(missionPollTimer);
+  missionPollTimer = null;
+}
+
 async function fetchHealth() {
   try {
     const d=await fetch('/api/health').then(r=>r.json());
@@ -624,7 +669,11 @@ async function fetchEstado() {
     const d=await fetch('/api/estado').then(r=>r.json());
     const ie=document.getElementById('i-infra');
     ie.textContent=d.infra_status??'—'; ie.style.color=d.infra_status==='saudavel'?'var(--green)':'var(--red)';
-    document.getElementById('ind-proc').style.display=d.em_execucao?'':'none';
+    missionRunning = Boolean(d.em_execucao);
+    document.getElementById('ind-proc').style.display=missionRunning?'':'none';
+    if (missionRunning) {
+      startMissionFastPolling(90000);
+    }
     const at=d.na_ativos??[];
     const running=d.na_correndo??[];
     // Reset ALL neurons to idle before marking actives
@@ -687,27 +736,136 @@ async function fetchLog() {
     const d=await fetch('/api/log').then(r=>r.json());
     const tbody=document.getElementById('missions-tbody');
     const ms=d.missoes??[];
-    if (!ms.length) { tbody.innerHTML='<tr><td colspan="5" style="text-align:center;color:var(--tdim);padding:10px;font-size:11px">Nenhuma missão registrada.</td></tr>'; return; }
+    localStorage.setItem(MISSOES_STORAGE_KEY, JSON.stringify(ms));
+    if (!ms.length) { tbody.innerHTML='<tr><td colspan="6" style="text-align:center;color:var(--tdim);padding:10px;font-size:11px">Nenhuma missão registrada.</td></tr>'; return; }
     tbody.innerHTML='';
     ms.forEach(m=>{
       const bc=bclass(m.status); const tr=document.createElement('tr');
       const naList=(m.nas??m.na_ativos??[]).join(' ');
-      tr.innerHTML=`<td style="color:var(--cyan);white-space:nowrap">${m.id??'—'}</td><td style="max-width:220px;white-space:normal;word-break:break-word" title="${esc(m.missao)}">${hs(m.missao??'—')}</td><td><span class="badge ${bc}">${m.status??'—'}</span></td><td style="color:var(--tdim);font-size:10px;white-space:normal;word-break:break-word">${naList}</td><td style="color:var(--tdim);font-size:10px" title="${esc(m.obs)}">${m.tokens?m.tokens+'t':'—'}</td>`;
+      const tempo=(m.tempo_total_ms&&m.tempo_total_ms>0)?`${m.tempo_total_ms}ms`:'—';
+      tr.innerHTML=`<td style="color:var(--cyan);white-space:nowrap">${m.id??'—'}</td><td style="max-width:220px;white-space:normal;word-break:break-word" title="${esc(m.missao)}">${hs(m.missao??'—')}</td><td><span class="badge ${bc}">${m.status??'—'}</span></td><td style="color:var(--tdim);font-size:10px;white-space:normal;word-break:break-word">${naList}</td><td style="color:var(--cyan);font-size:10px;white-space:nowrap">${tempo}</td><td style="color:var(--tdim);font-size:10px" title="${esc(m.obs)}">${m.tokens?m.tokens+'t':'—'}</td>`;
       // Click to open detail modal
       tr.title='Clique para ver detalhes desta missão';
       tr.onclick=()=>openMissionModal(m.id);
       tbody.appendChild(tr);
     });
-  } catch {}
+  } catch {
+    try {
+      const tbody=document.getElementById('missions-tbody');
+      const ms=JSON.parse(localStorage.getItem(MISSOES_STORAGE_KEY)||'[]');
+      if (!ms.length) { tbody.innerHTML='<tr><td colspan="6" style="text-align:center;color:var(--tdim);padding:10px;font-size:11px">Nenhuma missão registrada.</td></tr>'; return; }
+      tbody.innerHTML='';
+      ms.forEach(m=>{
+        const bc=bclass(m.status); const tr=document.createElement('tr');
+        const naList=(m.nas??m.na_ativos??[]).join(' ');
+        const tempo=(m.tempo_total_ms&&m.tempo_total_ms>0)?`${m.tempo_total_ms}ms`:'—';
+        tr.innerHTML=`<td style="color:var(--cyan);white-space:nowrap">${m.id??'—'}</td><td style="max-width:220px;white-space:normal;word-break:break-word" title="${esc(m.missao)}">${hs(m.missao??'—')}</td><td><span class="badge ${bc}">${m.status??'—'}</span></td><td style="color:var(--tdim);font-size:10px;white-space:normal;word-break:break-word">${naList}</td><td style="color:var(--cyan);font-size:10px;white-space:nowrap">${tempo}</td><td style="color:var(--tdim);font-size:10px" title="${esc(m.obs)}">${m.tokens?m.tokens+'t':'—'}</td>`;
+        tr.title='Clique para ver detalhes desta missão';
+        tr.onclick=()=>openMissionModal(m.id);
+        tbody.appendChild(tr);
+      });
+    } catch {}
+  }
 }
 function bclass(s){if(!s)return'bd-pend';s=s.toUpperCase();if(s==='COMPLETED'||s==='CONCLUIDA')return'bd-done';if(s==='RUNNING'||s==='EXECUTANDO')return'bd-run';if(s==='ERROR'||s==='ERRO')return'bd-err';return'bd-pend';}
 function esc(s){return(s??'').replace(/"/g,'&quot;');}
+
+function renderChatEntry(entry){
+  const c=document.getElementById('chat-msgs');
+  const div=document.createElement('div'); div.className=`msg ${entry.tipo}`;
+  const frm=entry.tipo==='delphus'?'▶ DELPHUS':entry.tipo==='flynn'?'◈ FLYNN':'⚙ SISTEMA';
+  let tags='';
+  if ((entry.nas??[]).length) {
+    tags='<div class="na-tags">';
+    (entry.nas??[]).forEach(nid=>{
+      const nd=NEURONS.find(x=>x.id===nid);
+      if (nd) tags+=`<span class="na-tag" style="color:${nd.color};border-color:${nd.color}44">${nd.n} ${nd.name}</span>`;
+    });
+    tags+='</div>';
+  }
+  div.innerHTML=`<div class="msg-from">${frm}</div><div class="msg-bubble">${hs(entry.texto||'')}</div>${tags}<div class="msg-ts">${entry.ts||''}</div>`;
+  c.appendChild(div); c.scrollTop=c.scrollHeight;
+}
+
+function persistChat(){
+  localStorage.setItem(CHAT_STORAGE_KEY, JSON.stringify(chatHistory.slice(-200)));
+}
+
+function loadChatCache(){
+  const raw=localStorage.getItem(CHAT_STORAGE_KEY);
+  if(!raw) return false;
+  try{
+    const arr=JSON.parse(raw);
+    if(!Array.isArray(arr)||!arr.length) return false;
+    chatHistory=arr;
+    const c=document.getElementById('chat-msgs');
+    c.innerHTML='';
+    arr.forEach(renderChatEntry);
+    return true;
+  }catch{return false;}
+}
+
+function clearChat(){
+  chatHistory=[];
+  localStorage.removeItem(CHAT_STORAGE_KEY);
+  const c=document.getElementById('chat-msgs');
+  c.innerHTML='';
+  addMsg('system','Histórico do chat limpo.');
+}
+
+function savePreVooState(){
+  const payload={
+    input: document.getElementById('scan-in').value || '',
+    body: document.getElementById('scan-body').innerHTML || '',
+  };
+  localStorage.setItem(PREVOO_STORAGE_KEY, JSON.stringify(payload));
+}
+
+function loadPreVooState(){
+  const raw=localStorage.getItem(PREVOO_STORAGE_KEY);
+  if(!raw) return;
+  try{
+    const data=JSON.parse(raw);
+    if(typeof data.input==='string') document.getElementById('scan-in').value=data.input;
+    if(typeof data.body==='string' && data.body.trim()) document.getElementById('scan-body').innerHTML=data.body;
+  }catch{}
+  const planRaw=localStorage.getItem(PREVOO_PLAN_STORAGE_KEY);
+  if(planRaw){
+    lastScanPlanHtml=planRaw;
+  }
+}
+
+function clearPreVoo(){
+  pendingScan='';
+  lastScanPlanHtml='';
+  document.getElementById('scan-in').value='';
+  document.getElementById('scan-body').innerHTML='<div style="color:var(--tdim);font-size:11px;line-height:1.7">◆ Planeje missões complexas antes de executar.<br><span style="font-size:10px;opacity:.65">Digite uma diretiva e clique ANALISAR para ver recursos estimados, conflitos potenciais e etapas — depois aprove para enviar ao Flynn.</span></div>';
+  localStorage.removeItem(PREVOO_STORAGE_KEY);
+  localStorage.removeItem(PREVOO_PLAN_STORAGE_KEY);
+}
+
+async function clearMissoes(){
+  try{ await fetch('/api/missoes/limpar',{method:'POST'}); }catch{}
+  localStorage.removeItem(MISSOES_STORAGE_KEY);
+  await fetchLog();
+  addMsg('system','Histórico de missões limpo.');
+}
+
+async function clearTudo(){
+  const ok=confirm('Limpar chat, pré-vôo e histórico de missões?');
+  if(!ok) return;
+  clearChat();
+  clearPreVoo();
+  await clearMissoes();
+}
 
 /* Chat */
 function addMsg(tipo, texto, nas=[]) {
   const c=document.getElementById('chat-msgs');
   const now=new Date();
   const ts=[now.getHours(),now.getMinutes(),now.getSeconds()].map(v=>String(v).padStart(2,'0')).join(':');
+  chatHistory.push({tipo, texto, nas, ts});
+  persistChat();
   const frm=tipo==='delphus'?'▶ DELPHUS':tipo==='flynn'?'◈ FLYNN':'⚙ SISTEMA';
   const div=document.createElement('div'); div.className=`msg ${tipo}`;
   let tags='';
@@ -748,6 +906,7 @@ function _stopProcTimer(){
 async function sendMsg() {
   const inp=document.getElementById('chat-in'); const txt=inp.value.trim(); if(!txt)return;
   inp.value=''; addMsg('delphus',txt);
+  startMissionFastPolling(120000);
   document.getElementById('typing').classList.add('on');
   document.getElementById('ind-proc').style.display='';
   _startProcTimer();
@@ -768,10 +927,60 @@ async function sendMsg() {
     addMsg('system','ERRO: Falha na comunicação com Flynn — '+e.message);
     NEURONS.forEach(n=>ws[n.id].active=false); document.getElementById('ind-proc').style.display='none';
   }
+  await fetchEstado();
+  await fetchLog();
   setTimeout(fetchLog,1800);
 }
 
 /* Mission detail modal */
+function normalizeMissionLogText(value) {
+  return String(value ?? '').replace(/\s+/g, ' ').trim();
+}
+
+function compactMissionLogs(logs) {
+  const compacted = [];
+  const seen = new Set();
+
+  for (const log of logs ?? []) {
+    const text = normalizeMissionLogText(log?.msg ?? log?.text ?? '');
+    if (!text) continue;
+
+    const key = text.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+
+    compacted.push({
+      text,
+      muted: text.startsWith('Ignorado'),
+    });
+  }
+
+  return compacted;
+}
+
+function formatMissionOutcome(d) {
+  const exec = d?.execucao ?? {};
+  if (exec && exec.status === 'executado') {
+    if (exec.tipo === 'observabilidade_sync') {
+      const checks = Array.isArray(exec.health_checks) ? exec.health_checks : [];
+      const okCount = checks.filter(c => c?.ok).length;
+      return `executada (${exec.tipo}) — health checks: ${okCount}/${checks.length} OK`;
+    }
+    return `executada (${exec.tipo ?? 'acao_operacional'})`;
+  }
+
+  if (exec && exec.status === 'nao_executada') {
+    return `não executada — ${exec.motivo ?? 'sem ação operacional aplicável'}`;
+  }
+
+  const cls = d?.classificacao?.mission_class;
+  if (cls) {
+    return `classificada como ${cls}`;
+  }
+
+  return '';
+}
+
 async function openMissionModal(id) {
   if (!id) return;
   try {
@@ -779,27 +988,32 @@ async function openMissionModal(id) {
     if (d.erro) { addMsg('system','Missão não encontrada no cache — execute uma nova missão primeiro.'); return; }
     document.getElementById('mm-title').textContent=`${d.id??id} — ${(d.status??'').toUpperCase()} — ${d.timestamp?d.timestamp.substring(0,16).replace('T',' '):''}`;
     document.getElementById('mm-request').textContent=d.missao??'—';
-    document.getElementById('mm-response').textContent=d.resposta&&d.resposta.trim()?d.resposta:'(sem resposta registrada)';
+    const integrated = d.resposta&&d.resposta.trim()?d.resposta:'(sem resposta registrada)';
+    const outcome = formatMissionOutcome(d);
+    document.getElementById('mm-response').textContent = outcome ? `${integrated}\n\nResultado da missão: ${outcome}` : integrated;
     // Per-neuron outputs
     const naDiv=document.getElementById('mm-neurons');
     const naSection=document.getElementById('mm-neurons-section');
     naDiv.innerHTML='';
     const outputs=d.na_outputs??{};
+    const usedNeurons = new Set((d.na_ativos??[]).map(v => String(v).toLowerCase()));
     let hasNA=false;
     NEURONS.forEach(n=>{
-      const logs=outputs[n.id]??[];
-      if (!logs.length) return;
+      const logs=compactMissionLogs(outputs[n.id]??[]);
+      const visibleLogs = logs.filter(l => !l.muted || usedNeurons.has(n.id));
+      if (!visibleLogs.length) return;
       hasNA=true;
       const block=document.createElement('div');
       block.className='mm-na-block';
       block.style.borderColor=n.color+'38';
       block.innerHTML=`<div class="mm-na-label" style="color:${n.color}">N${n.n} · ${n.name} — ${n.sub}</div>`+
-        logs.map(l=>`<div class="mm-na-entry">${hs(l.msg??l.text??'')}</div>`).join('');
+        visibleLogs.map(l=>`<div class="mm-na-entry ${l.muted?'muted compact':''}">${hs(l.text)}</div>`).join('');
       naDiv.appendChild(block);
     });
     naSection.style.display=hasNA?'':'none';
     document.getElementById('mm-meta').innerHTML=
       `<span>Tokens: <b style="color:var(--cyan)">${d.tokens??'—'}</b></span>`+
+      `<span>Tempo: <b style="color:var(--cyan)">${d.tempo_total_ms&&d.tempo_total_ms>0?d.tempo_total_ms+'ms':'—'}</b></span>`+
       `<span>NAs: <b style="color:var(--cyan)">${(d.na_ativos??[]).join(', ')||'—'}</b></span>`+
       `<span style="margin-left:auto;color:var(--tdim)">${d.timestamp??''}</span>`;
     document.getElementById('mm-overlay').classList.add('on');
@@ -813,26 +1027,43 @@ function closeMissionModal() {
 document.addEventListener('keydown',e=>{ if(e.key==='Escape'){ closeMissionModal(); closeNlog(); }});
 document.getElementById('btn-send').onclick=sendMsg;
 document.getElementById('chat-in').onkeydown=e=>{if(e.key==='Enter')sendMsg();};
+document.getElementById('btn-clear-chat').onclick=clearChat;
+document.getElementById('btn-clear-prevoo').onclick=clearPreVoo;
+document.getElementById('btn-clear-missoes').onclick=clearMissoes;
+document.getElementById('btn-clear-all').onclick=clearTudo;
 
 /* Impact scan */
 let pendingScan='';
+let lastScanPlanHtml='';
+
+function mostrarUltimoPlano(){
+  if(!lastScanPlanHtml){
+    document.getElementById('scan-body').innerHTML='<div style="color:var(--tdim);font-size:10px">Nenhum plano analisado ainda. Clique em ANALISAR para gerar o plano.</div>';
+    savePreVooState();
+    return;
+  }
+  document.getElementById('scan-body').innerHTML=lastScanPlanHtml;
+  savePreVooState();
+}
+
 async function runScan() {
   const txt=document.getElementById('scan-in').value.trim(); if(!txt)return;
   pendingScan=txt;
+  savePreVooState();
   const body=document.getElementById('scan-body');
   body.innerHTML='<div style="color:var(--cyan);font-size:8px;letter-spacing:1px;animation:blink 1s infinite">⬡ EXECUTANDO VARREDURA DE IMPACTO SISTÊMICO...</div>';
   ['na8','na2','na3'].forEach(id=>ws[id].active=true);
   await new Promise(r=>setTimeout(r,1100));
   ['na8','na2','na3'].forEach(id=>ws[id].active=false);
-  body.innerHTML=`
+  lastScanPlanHtml=`
     <div class="scan-stitle">⬡ ANÁLISE</div>
     <div style="color:var(--text);font-size:9px;margin-bottom:5px">"${hs(txt)}"</div>
     <div class="scan-stitle">📦 RECURSOS NECESSÁRIOS</div>
-    <div class="scan-item">LiteLLM: ~500 tokens/ciclo estimado</div>
+    <div class="scan-item">Ollama local (qwen2.5:7b baseline): ~500 tokens/ciclo estimado</div>
     <div class="scan-item">Qdrant: nova coleção ou extensão da existente</div>
     <div class="scan-item">Docker: nova imagem + container na nexus-network</div>
     <div class="scan-stitle">⚠ CONFLITOS POTENCIAIS</div>
-    <div class="scan-item">Quota Gemini Flash: verificar antes do deploy</div>
+    <div class="scan-item">Cold start de modelo local: validar diferença para warm start</div>
     <div class="scan-item">Porta Docker: Zelador aloca automaticamente</div>
     <div class="scan-stitle">🔩 DECOMPOSIÇÃO</div>
     <div class="scan-item">1. Arquiteto gera DNA + código do agente</div>
@@ -843,11 +1074,16 @@ async function runScan() {
       <button class="btn-approve" onclick="aprovaScan()">✓ APROVAR E ENVIAR</button>
       <button class="btn-cancel-scan" onclick="cancelaScan()">✕ CANCELAR</button>
     </div>`;
+  localStorage.setItem(PREVOO_PLAN_STORAGE_KEY,lastScanPlanHtml);
+  body.innerHTML=lastScanPlanHtml;
+  savePreVooState();
 }
-function aprovaScan(){const t=pendingScan;document.getElementById('scan-in').value='';document.getElementById('scan-body').innerHTML='<div style="color:var(--green);font-size:9px">✓ Missão enviada ao Master Terminal.</div>';document.getElementById('chat-in').value=t;sendMsg();pendingScan='';}
-function cancelaScan(){document.getElementById('scan-body').innerHTML='<div style="color:var(--tdim);font-size:8px">Varredura cancelada.</div>';pendingScan='';}
+function aprovaScan(){const t=pendingScan;document.getElementById('scan-in').value='';document.getElementById('scan-body').innerHTML='<div style="color:var(--green);font-size:9px">✓ Missão enviada ao Master Terminal.</div><div style="margin-top:7px"><button class="mini-btn" onclick="mostrarUltimoPlano()">VER PLANO</button></div>';savePreVooState();document.getElementById('chat-in').value=t;sendMsg();pendingScan='';}
+function cancelaScan(){document.getElementById('scan-body').innerHTML='<div style="color:var(--tdim);font-size:8px">Varredura cancelada.</div><div style="margin-top:7px"><button class="mini-btn" onclick="mostrarUltimoPlano()">VER PLANO</button></div>';savePreVooState();pendingScan='';}
 document.getElementById('btn-scan').onclick=runScan;
+document.getElementById('btn-view-plan').onclick=mostrarUltimoPlano;
 document.getElementById('scan-in').onkeydown=e=>{if(e.key==='Enter')runScan();};
+document.getElementById('scan-in').addEventListener('input',savePreVooState);
 
 /* Neuron log */
 function openNlog(n,e) {
@@ -884,9 +1120,43 @@ async function pararCiclo(){try{await fetch('/api/ciclo/config',{method:'PUT',he
 async function aplicarCiclo(){const v=parseInt(document.getElementById('cycle-in').value);if(isNaN(v)||v<1)return;try{await fetch('/api/ciclo/config',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({interval_seconds:v*60})});addMsg('system',`⏱ Ciclo atualizado para ${v} minutos.`);document.getElementById('i-ciclo').textContent=v+'min';}catch(e){addMsg('system','ERRO: '+e.message);}}
 
 /* NA Feed */
-const NA_COLORS = {na8:'#ff8800',na2:'#4488ff',na5:'#bb44ff',na3:'#44ff88',na4:'#ff4455',na7:'#44ffcc',na6:'#99cc44',na1:'#ffd700'};
-const NA_NAMES  = {na8:'N1',na2:'N2',na5:'N3',na3:'N4',na4:'N5',na7:'N6',na6:'N7',na1:'N8'};
+const NA_COLORS = Object.fromEntries(NEURONS.map(n => [n.id, n.color]));
+const NA_NAMES  = Object.fromEntries(NEURONS.map(n => [n.id, `N${n.n}`]));
 let lastFeedTs = '';
+async function monitorTravamentos(){
+  try {
+    addMsg('system','◎ Executando monitor de travamentos do fluxo Flynn→Arquiteto→Oráculo→Zelador...');
+    const d = await fetch('/api/monitor/travamentos?lookback_minutes=5&stall_minutes=2&interval_seconds=5').then(r=>r.json());
+    const ok = d.status === 'ok';
+    const txt = d.monitor?.report ? d.monitor.report.split('\n').slice(0,8).join(' ⟡ ') : (d.monitor?.stderr || 'Sem relatório detalhado.');
+    addMsg('system', (ok ? '◎ FLUXO SAUDÁVEL — ' : '⚠ TRAVAMENTO DETECTADO — ') + txt);
+    openMonitorModal(d);
+  } catch (e) {
+    addMsg('system','ERRO ao monitorar travamentos: '+e.message);
+  }
+}
+
+function openMonitorModal(d){
+  const ok = d.status === 'ok';
+  const title = document.getElementById('tm-title');
+  const status = document.getElementById('tm-status');
+  const report = document.getElementById('tm-report');
+  const meta = document.getElementById('tm-meta');
+  const raw = d.monitor?.report || d.monitor?.stderr || 'Sem relatório detalhado.';
+  if (title) title.textContent = ok ? 'MONITOR — FLUXO SAUDÁVEL' : 'MONITOR — TRAVAMENTO DETECTADO';
+  if (status) {
+    status.textContent = ok ? 'OK' : 'ALERTA';
+    status.style.color = ok ? 'var(--green)' : 'var(--red)';
+    status.style.borderColor = ok ? 'var(--green)' : 'var(--red)';
+  }
+  if (report) report.textContent = raw;
+  if (meta) meta.textContent = d.monitor?.command ? `Comando: ${d.monitor.command}` : '';
+  document.getElementById('tm-overlay').classList.add('on');
+}
+
+function closeMonitorModal(){
+  document.getElementById('tm-overlay').classList.remove('on');
+}
 
 async function fetchNaFeed() {
   try {
@@ -929,11 +1199,15 @@ setInterval(fetchNaFeed, 2000);
 
 /* Init */
 async function init(){
+  const hasChatCache=loadChatCache();
+  loadPreVooState();
   await fetchHealth(); await fetchEstado(); await fetchRoadmap(); await fetchLog();
-  addMsg('system',flynnOnline?'Flynn conectado e operacional. Aguardando diretiva de Delphus.':'AVISO: Flynn não responde. Verificar container nexus-flynn.');
+  if(!hasChatCache){
+    addMsg('system',flynnOnline?'Flynn conectado e operacional. Aguardando diretiva de Delphus.':'AVISO: Flynn não responde. Verificar container nexus-flynn.');
+  }
 }
 init();
-setInterval(fetchHealth,15000); setInterval(fetchEstado,10000); setInterval(fetchRoadmap,30000); setInterval(fetchLog,20000);
+setInterval(fetchHealth,15000); setInterval(fetchEstado,6000); setInterval(fetchRoadmap,30000); setInterval(fetchLog,8000);
 </script>
 <!-- MISSION DETAIL MODAL -->
 <div class="mm-overlay" id="mm-overlay">
@@ -957,6 +1231,26 @@ setInterval(fetchHealth,15000); setInterval(fetchEstado,10000); setInterval(fetc
         <div id="mm-neurons"></div>
       </div>
       <div class="mm-meta" id="mm-meta"></div>
+    </div>
+  </div>
+</div>
+<!-- MONITOR DETAILS MODAL -->
+<div class="mm-overlay" id="tm-overlay">
+  <div class="mm-backdrop" onclick="closeMonitorModal()"></div>
+  <div class="mm-panel" style="width:760px">
+    <div class="mm-hdr">
+      <div class="mm-title" id="tm-title">MONITOR — TRAVAMENTOS</div>
+      <div style="display:flex;align-items:center;gap:12px">
+        <div class="status-badge" id="tm-status" style="border-color:var(--green);color:var(--green)">OK</div>
+        <div class="mm-close" onclick="closeMonitorModal()">✕</div>
+      </div>
+    </div>
+    <div class="mm-body">
+      <div>
+        <div class="mm-slabel">◆ RELATÓRIO</div>
+        <div class="mm-response" id="tm-report" style="max-height:420px;white-space:pre-wrap">—</div>
+      </div>
+      <div class="mm-meta" id="tm-meta"></div>
     </div>
   </div>
 </div>
