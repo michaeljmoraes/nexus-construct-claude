@@ -4,6 +4,7 @@ Governança dos Programas Agentes.
 """
 import logging
 from openai import AsyncOpenAI
+from neuro.model_aliases import resolve_model_name
 
 logger = logging.getLogger(__name__)
 
@@ -66,8 +67,9 @@ async def integrate(state: dict, llm_client: AsyncOpenAI, dna: dict) -> dict:
     contexto = "\n\n".join(contexto_partes)
 
     try:
+        model_name = resolve_model_name(dna.get("cpf_modelo_inicial", "mistral-local"))
         response = await llm_client.chat.completions.create(
-            model=dna.get("cpf_modelo_inicial", "mistral-local"),
+            model=model_name,
             messages=[
                 {"role": "system", "content": SYSTEM_PROMPT},
                 {"role": "user", "content": contexto},

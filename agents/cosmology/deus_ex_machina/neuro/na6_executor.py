@@ -5,6 +5,7 @@ Decide as ações concretas a tomar. Rápido e objetivo.
 """
 import logging
 from openai import AsyncOpenAI
+from neuro.model_aliases import resolve_model_name
 
 logger = logging.getLogger(__name__)
 
@@ -22,8 +23,9 @@ async def process(state: dict, llm_client: AsyncOpenAI) -> dict:
     missao = state.get("missao", "")
 
     try:
+        model_name = resolve_model_name("phi3-local")
         response = await llm_client.chat.completions.create(
-            model="phi3-local",
+            model=model_name,
             messages=[
                 {"role": "system", "content": SYSTEM_PROMPT},
                 {"role": "user", "content": f"Missão: {missao}"},

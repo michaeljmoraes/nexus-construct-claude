@@ -5,6 +5,7 @@ Analisa aspectos técnicos, estruturais e estratégicos da missão.
 """
 import logging
 from openai import AsyncOpenAI
+from neuro.model_aliases import resolve_model_name
 
 logger = logging.getLogger(__name__)
 
@@ -30,8 +31,9 @@ async def process(state: dict, llm_client: AsyncOpenAI) -> dict:
         contexto_memoria = f"\nMemória relevante: {memoria[0].get('resposta_anterior', '')[:200]}"
 
     try:
+        model_name = resolve_model_name("deepseek-coder-local")
         response = await llm_client.chat.completions.create(
-            model="deepseek-coder-local",
+            model=model_name,
             messages=[
                 {"role": "system", "content": SYSTEM_PROMPT},
                 {"role": "user", "content": f"Missão: {missao}{contexto_memoria}"},
