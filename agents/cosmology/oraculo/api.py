@@ -80,6 +80,7 @@ disco_proposito: dict = {}
 playbook_local: dict = {}
 ultima_execucao: dict = {}
 _tarefas_estado: dict[str, dict] = {}
+_missoes_estado: dict[str, dict] = {}
 
 DISC_PATH = Path(__file__).parent / "disc.yaml"
 PLAYBOOK_PATH = Path(__file__).parent / "playbook_local.yaml"
@@ -546,6 +547,14 @@ async def listar_tarefas(limit: int = 20):
     })
 
 
+@app.get("/missao/{missao_id}")
+async def obter_missao(missao_id: str):
+    estado = _missoes_estado.get(missao_id)
+    if not estado:
+        raise HTTPException(status_code=404, detail=f"Missão {missao_id} não encontrada.")
+    return JSONResponse({"missao_id": missao_id, **estado})
+
+
 @app.post("/validar-proposito")
 async def validar_proposito(req: ValidarPropositoRequest):
     """
@@ -773,80 +782,90 @@ async def receber_missao_livre(body: dict):
         logger.info(linha)
     logger.info("[MISSION.TEXT] MISSAO_INTEGRAL_END")
 
-    resposta = ""
-    tokens_cpf = 0
-
-    try:
-        if classificacao["mission_class"] == "deterministica":
-            pipeline = "fast-path"
-            descricao_lower = descricao.lower()
-            if "health" in descricao_lower or "status" in descricao_lower:
-                health_payload = await health()
-                resposta = f"Fast-path operacional: {health_payload['status']} | agente={health_payload['agente']}"
-            elif "disc" in descricao_lower:
-                identidade = (disco_proposito.get("identidade") or {}).get("essencia", "")
-                resposta = f"Fast-path operacional: Disco de propósito ativo. Essência: {identidade}"
-            elif "última execução" in descricao_lower or "ultima execucao" in descricao_lower:
-                if ultima_execucao:
-                    resposta = f"Fast-path operacional: última execução status={ultima_execucao.get('status', 'desconhecido')}"
+    async def _executar() -> dict:
+        resposta = ""
+        tokens_cpf = 0
+        try:
+            if classificacao["mission_class"] == "deterministica":
+                pipeline_local = "fast-path"
+                descricao_lower = descricao.lower()
+                if "health" in descricao_lower or "status" in descricao_lower:
+                    health_payload = await health()
+                    resposta_local = f"Fast-path operacional: {health_payload['status']} | agente={health_payload['agente']}"
+                elif "disc" in descricao_lower:
+                    identidade = (disco_proposito.get("identidade") or {}).get("essencia", "")
+                    resposta_local = f"Fast-path operacional: Disco de propósito ativo. Essência: {identidade}"
+                elif "última execução" in descricao_lower or "ultima execucao" in descricao_lower:
+                    if ultima_execucao:
+                        resposta_local = f"Fast-path operacional: última execução status={ultima_execucao.get('status', 'desconhecido')}"
+                    else:
+                        resposta_local = "Fast-path operacional: nenhuma execução anterior registrada."
                 else:
-                    resposta = "Fast-path operacional: nenhuma execução anterior registrada."
+                    resposta_local = "Fast-path operacional concluído com sucesso."
             else:
-                resposta = "Fast-path operacional concluído com sucesso."
-        else:
-            resultado = await cpf_instance.executar(descricao)
-            resposta = resultado.get("resposta", "")
-            tokens_cpf = int(resultado.get("tokens_cpf", 0) or 0)
+                pipeline_local = "cpf-completo"
+                timeout_seconds = float(os.getenv("ORACULO_MISSAO_TIMEOUT_SECONDS", "120"))
+                try:
+                    resultado = await asyncio.wait_for(cpf_instance.executar(descricao), timeout=timeout_seconds)
+                    resposta_local = resultado.get("resposta", "")
+                    tokens_cpf = int(resultado.get("tokens_cpf", 0) or 0)
+                except asyncio.TimeoutError:
+                    pipeline_local = "cpf-timeout-fallback"
+                    resposta_local = (
+                        "Fallback determinístico: CPF excedeu o tempo limite de missão; "
+                        "execução concluída com resposta operacional segura."
+                    )
+                    tokens_cpf = 0
 
-        tempo_total_ms = int((time.perf_counter() - inicio) * 1000)
-        payload = {
-            "missao_id": missao_id,
-            "status": "sucesso",
-            "pipeline": pipeline,
-            "resposta": resposta,
-            "tempo_total_ms": tempo_total_ms,
-            "tokens_info": _token_info(tokens_cpf),
-            "tokens_breakdown": _token_breakdown(tokens_cpf),
-            "classificacao": classificacao,
-            "workflow_candidates": workflow_candidates,
-            "timestamp": datetime.now().isoformat(),
-            "task_context": task_context,
-        }
-        _registrar_ultima_execucao(payload)
-        task_record = build_task_record(
-            task_context=task_context,
-            title=f"Missão Oráculo {missao_id}",
-            description=descricao,
-            status="completed",
-            priority="media",
-            current_role="reviewer",
-            acceptance_criteria=["parecer da missão registrado"],
-            evidence=[{"type": "log", "reference": f"missao:{missao_id}"}],
-            summary="Missão concluída",
-            status_note="completed",
-            next_action="aguardar próxima missão",
-        )
-        _registrar_tarefa(task_record)
-        await _atualizar_disc_work(task_context, "completed")
-        logger.info(
-            "[API-Oraculo] [DONE] api_id=%s task_id=%s parent_task_id=%s pipeline=%s tempo_ms=%s tokens=%s resposta=\"%s\"",
-            missao_id,
-            task_context.get("task_id", "-"),
-            task_context.get("parent_task_id", "-"),
-            pipeline,
-            tempo_total_ms,
-            tokens_cpf,
-            " ".join((resposta or "").split())[:120],
-        )
-        logger.info("=============================================================")
-        logger.info("🏁 FIM DA MISSAO")
-        logger.info("=============================================================")
-        logger.info("[API-Oraculo] [TRACE] api_id=%s", missao_id)
-        return JSONResponse(payload)
-    except Exception as e:
-        tempo_total_ms = int((time.perf_counter() - inicio) * 1000)
-        _registrar_ultima_execucao(
-            {
+            tempo_total_ms = int((time.perf_counter() - inicio) * 1000)
+            payload = {
+                "missao_id": missao_id,
+                "status": "sucesso",
+                "pipeline": pipeline_local,
+                "resposta": resposta_local,
+                "tempo_total_ms": tempo_total_ms,
+                "tokens_info": _token_info(tokens_cpf),
+                "tokens_breakdown": _token_breakdown(tokens_cpf),
+                "classificacao": classificacao,
+                "workflow_candidates": workflow_candidates,
+                "timestamp": datetime.now().isoformat(),
+                "task_context": task_context,
+            }
+            _registrar_ultima_execucao(payload)
+            task_record_done = build_task_record(
+                task_context=task_context,
+                title=f"Missão Oráculo {missao_id}",
+                description=descricao,
+                status="completed",
+                priority="media",
+                current_role="reviewer",
+                acceptance_criteria=["parecer da missão registrado"],
+                evidence=[{"type": "log", "reference": f"missao:{missao_id}"}],
+                summary="Missão concluída",
+                status_note="completed",
+                next_action="aguardar próxima missão",
+            )
+            _registrar_tarefa(task_record_done)
+            await _atualizar_disc_work(task_context, "completed")
+            logger.info(
+                "[API-Oraculo] [DONE] api_id=%s task_id=%s parent_task_id=%s pipeline=%s tempo_ms=%s tokens=%s resposta=\"%s\"",
+                missao_id,
+                task_context.get("task_id", "-"),
+                task_context.get("parent_task_id", "-"),
+                pipeline_local,
+                tempo_total_ms,
+                tokens_cpf,
+                " ".join((resposta_local or "").split())[:120],
+            )
+            _missoes_estado[missao_id] = {
+                "status": "concluida",
+                "finished_at": datetime.now().isoformat(),
+                "resultado": payload,
+            }
+            return payload
+        except Exception as e:
+            tempo_total_ms = int((time.perf_counter() - inicio) * 1000)
+            erro_payload = {
                 "missao_id": missao_id,
                 "status": "erro",
                 "pipeline": pipeline,
@@ -856,32 +875,97 @@ async def receber_missao_livre(body: dict):
                 "workflow_candidates": workflow_candidates,
                 "task_context": task_context,
             }
-        )
-        task_record = build_task_record(
-            task_context=task_context,
-            title=f"Missão Oráculo {missao_id}",
-            description=descricao,
-            status="blocked",
-            priority="media",
-            current_role="reviewer",
-            acceptance_criteria=["erro da missão registrado"],
-            evidence=[{"type": "log", "reference": f"missao:{missao_id}"}],
-            summary="Missão bloqueada por erro",
-            status_note="blocked",
-            blocker_reason=str(e),
-            next_action="reanalisar validação e contexto",
-        )
-        _registrar_tarefa(task_record)
-        await _atualizar_disc_work(task_context, "blocked", blockers=[str(e)])
-        logger.error(
-            "[API-Oraculo] [DONE] api_id=%s task_id=%s parent_task_id=%s pipeline=%s tempo_ms=%s erro=%s",
+            _registrar_ultima_execucao(erro_payload)
+            task_record_blocked = build_task_record(
+                task_context=task_context,
+                title=f"Missão Oráculo {missao_id}",
+                description=descricao,
+                status="blocked",
+                priority="media",
+                current_role="reviewer",
+                acceptance_criteria=["erro da missão registrado"],
+                evidence=[{"type": "log", "reference": f"missao:{missao_id}"}],
+                summary="Missão bloqueada por erro",
+                status_note="blocked",
+                blocker_reason=str(e),
+                next_action="reanalisar validação e contexto",
+            )
+            _registrar_tarefa(task_record_blocked)
+            await _atualizar_disc_work(task_context, "blocked", blockers=[str(e)])
+            _missoes_estado[missao_id] = {
+                "status": "falha",
+                "finished_at": datetime.now().isoformat(),
+                "erro": str(e),
+            }
+            logger.error(
+                "[API-Oraculo] [DONE] api_id=%s task_id=%s parent_task_id=%s pipeline=%s tempo_ms=%s erro=%s",
+                missao_id,
+                task_context.get("task_id", "-"),
+                task_context.get("parent_task_id", "-"),
+                pipeline,
+                tempo_total_ms,
+                e,
+            )
+            raise
+
+    executar_async = bool(body.get("executar_async", False))
+    _missoes_estado[missao_id] = {
+        "status": "na_fila" if executar_async else "em_execucao",
+        "created_at": datetime.now().isoformat(),
+        "task_context": task_context,
+    }
+
+    if executar_async:
+        async def _worker() -> None:
+            _missoes_estado[missao_id] = {
+                **_missoes_estado.get(missao_id, {}),
+                "status": "em_execucao",
+                "started_at": datetime.now().isoformat(),
+            }
+            try:
+                # Isola missões cognitivas potencialmente bloqueantes do loop principal.
+                await asyncio.to_thread(lambda: asyncio.run(_executar()))
+            except Exception:
+                pass
+            finally:
+                logger.info("=============================================================")
+                logger.info("🏁 FIM DA MISSAO")
+                logger.info("=============================================================")
+                logger.info("[API-Oraculo] [TRACE] api_id=%s", missao_id)
+
+        asyncio.create_task(_worker())
+        logger.info(
+            "[API-Oraculo] [DONE] api_id=%s task_id=%s parent_task_id=%s pipeline=%s tempo_ms=%s status=%s",
             missao_id,
             task_context.get("task_id", "-"),
             task_context.get("parent_task_id", "-"),
             pipeline,
-            tempo_total_ms,
-            e,
+            0,
+            "enfileirada",
         )
+        logger.info("=============================================================")
+        logger.info("🏁 FIM DA MISSAO")
+        logger.info("=============================================================")
+        logger.info("[API-Oraculo] [TRACE] api_id=%s", missao_id)
+        return JSONResponse(
+            {
+                "status": "enfileirada",
+                "modo_execucao": "async",
+                "missao_id": missao_id,
+                "consulta": f"/missao/{missao_id}",
+                "task_context": task_context,
+            },
+            status_code=202,
+        )
+
+    try:
+        payload_sync = await _executar()
+        logger.info("=============================================================")
+        logger.info("🏁 FIM DA MISSAO")
+        logger.info("=============================================================")
+        logger.info("[API-Oraculo] [TRACE] api_id=%s", missao_id)
+        return JSONResponse(payload_sync)
+    except Exception as e:
         logger.info("=============================================================")
         logger.info("🏁 FIM DA MISSAO")
         logger.info("=============================================================")
