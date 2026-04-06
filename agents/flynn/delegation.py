@@ -36,13 +36,45 @@ def _resolver_url(destino: str) -> str:
 async def delegar_missao(destino: str, descricao: str, contexto: str = "") -> dict[str, Any]:
     """Envia uma missão textual para um agente alvo via POST /missao."""
 
+    return await delegar_missao_com_task(
+        destino=destino,
+        descricao=descricao,
+        contexto=contexto,
+    )
+
+
+async def delegar_missao_com_task(
+    *,
+    destino: str,
+    descricao: str,
+    contexto: str = "",
+    task_id: str | None = None,
+    parent_task_id: str | None = None,
+    root_task_id: str | None = None,
+    requested_by: str = "flynn",
+    owned_by: str | None = None,
+) -> dict[str, Any]:
+    """Envia missão com contexto opcional de task para rastreabilidade cross-agent."""
+
     url_base = _resolver_url(destino)
     texto = descricao.strip()
     if contexto.strip():
         texto = f"{texto}\n\nContexto operacional:\n{contexto.strip()}"
 
+    payload: dict[str, Any] = {
+        "descricao": texto,
+        "requested_by": requested_by,
+        "owned_by": owned_by or destino.lower(),
+    }
+    if task_id:
+        payload["task_id"] = task_id
+    if parent_task_id:
+        payload["parent_task_id"] = parent_task_id
+    if root_task_id:
+        payload["root_task_id"] = root_task_id
+
     async with httpx.AsyncClient(timeout=DELEGATION_TIMEOUT_SECONDS) as client:
-        response = await client.post(f"{url_base}/missao", json={"descricao": texto})
+        response = await client.post(f"{url_base}/missao", json=payload)
         try:
             body = response.json()
         except Exception:
@@ -54,6 +86,7 @@ async def delegar_missao(destino: str, descricao: str, contexto: str = "") -> di
         "status_code": response.status_code,
         "ok": response.is_success,
         "resposta": body,
+        "payload": payload,
     }
 
 
@@ -70,6 +103,11 @@ async def criar_agente(
     missoes_especializadas: list[str] | None = None,
     neuro_weights: dict[str, Any] | None = None,
     personalidade: dict[str, Any] | None = None,
+    task_id: str | None = None,
+    parent_task_id: str | None = None,
+    root_task_id: str | None = None,
+    requested_by: str = "flynn",
+    owned_by: str = "arquiteto",
 ) -> dict[str, Any]:
     """Solicita ao Arquiteto a criação material de um novo agente."""
 
@@ -84,7 +122,15 @@ async def criar_agente(
         "qe_nivel": qe_nivel,
         "criatividade": criatividade,
         "missoes_especializadas": missoes_especializadas or [],
+        "requested_by": requested_by,
+        "owned_by": owned_by,
     }
+    if task_id:
+        payload["task_id"] = task_id
+    if parent_task_id:
+        payload["parent_task_id"] = parent_task_id
+    if root_task_id:
+        payload["root_task_id"] = root_task_id
     if neuro_weights is not None:
         payload["neuro_weights"] = neuro_weights
     if personalidade is not None:

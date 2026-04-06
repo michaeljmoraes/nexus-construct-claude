@@ -41,6 +41,7 @@ from delegation import (
     criar_agente as delegar_criar_agente,
     delegar_para_arquiteto,
     delegar_para_dem,
+    delegar_missao_com_task,
     delegar_para_oraculo,
     delegar_para_zelador,
 )
@@ -797,6 +798,14 @@ def _salvar_tarefas() -> None:
 def _registrar_tarefa(task: dict[str, Any]) -> None:
     _tarefas_estado[task["task_id"]] = task
     _salvar_tarefas()
+
+
+def _child_task_ids(parent_context: dict[str, Any], destino: str) -> tuple[str, str, str]:
+    """Derive child task IDs for delegated missions."""
+    parent_task_id = parent_context.get("task_id") or parent_context.get("mission_id")
+    root_task_id = parent_context.get("root_task_id") or parent_task_id
+    child_task_id = f"{parent_task_id}->{destino}"
+    return str(child_task_id), str(parent_task_id), str(root_task_id)
 
 
 def _carregar_disc_flynn() -> dict[str, Any]:
@@ -1933,7 +1942,15 @@ async def receber_missao(req: MissaoRequest):
                 f"Aguardando conclusão de [{_missao_em_execucao}]"
             )
             _log_atividade(f"Missão enfileirada (posição {len(_fila_missoes)} na fila)")
-            logger.info("[API-Flynn] [DONE] api_id=%s pipeline=%s tempo_ms=%s status=%s", mid, "fila", 0, "enfileirada")
+            logger.info(
+                "[API-Flynn] [DONE] api_id=%s task_id=%s parent_task_id=%s pipeline=%s tempo_ms=%s status=%s",
+                mid,
+                task_context.get("task_id", "-"),
+                task_context.get("parent_task_id", "-"),
+                "fila",
+                0,
+                "enfileirada",
+            )
             logger.info("=============================================================")
             logger.info("🏁 FIM DA MISSAO")
             logger.info("=============================================================")
@@ -1979,8 +1996,10 @@ async def receber_missao(req: MissaoRequest):
     logger.info("=============================================================")
     logger.info("[API-Flynn] [TRACE] api_id=%s", mid)
     logger.info(
-        "[API-Flynn] [REQ] api_id=%s classe=%s pipeline=%s prioridade=%s missao=\"%s\"",
+        "[API-Flynn] [REQ] api_id=%s task_id=%s parent_task_id=%s classe=%s pipeline=%s prioridade=%s missao=\"%s\"",
         mid,
+        task_context.get("task_id", "-"),
+        task_context.get("parent_task_id", "-"),
         "em-classificacao",
         "pendente",
         "n/a",
@@ -2123,8 +2142,16 @@ async def receber_missao(req: MissaoRequest):
                             }
                             _log_atividade(f"Missão [{mid}] bloqueada por preflight de criação (pessoa).")
                         else:
+                            child_task_id, parent_task_id, root_task_id = _child_task_ids(task_context, "arquiteto")
                             payload = _montar_payload_criacao(req.descricao, resultado.get("resposta", ""))
-                            acao_executada = await delegar_criar_agente(**payload)
+                            acao_executada = await delegar_criar_agente(
+                                **payload,
+                                task_id=child_task_id,
+                                parent_task_id=parent_task_id,
+                                root_task_id=root_task_id,
+                                requested_by="flynn",
+                                owned_by="arquiteto",
+                            )
                             if isinstance(acao_executada, dict):
                                 acao_executada["preflight"] = checklist_payload
                     except Exception as exc:
@@ -2147,7 +2174,17 @@ async def receber_missao(req: MissaoRequest):
                             }
                             _log_atividade(f"Missão [{mid}] bloqueada por preflight de criação (programa).")
                         else:
-                            acao_executada = await delegar_para_dem(req.descricao, resultado.get("resposta", ""))
+                            child_task_id, parent_task_id, root_task_id = _child_task_ids(task_context, "dem")
+                            acao_executada = await delegar_missao_com_task(
+                                destino="dem",
+                                descricao=req.descricao,
+                                contexto=resultado.get("resposta", ""),
+                                task_id=child_task_id,
+                                parent_task_id=parent_task_id,
+                                root_task_id=root_task_id,
+                                requested_by="flynn",
+                                owned_by="dem",
+                            )
                             if isinstance(acao_executada, dict):
                                 acao_executada["preflight"] = checklist_payload
                     except Exception as exc:
@@ -2167,7 +2204,17 @@ async def receber_missao(req: MissaoRequest):
                     handler = delegadores.get(plano.destino)
                     if handler is not None:
                         try:
-                            acao_executada = await handler(req.descricao, resultado.get("resposta", ""))
+                            child_task_id, parent_task_id, root_task_id = _child_task_ids(task_context, plano.destino)
+                            acao_executada = await delegar_missao_com_task(
+                                destino=plano.destino,
+                                descricao=req.descricao,
+                                contexto=resultado.get("resposta", ""),
+                                task_id=child_task_id,
+                                parent_task_id=parent_task_id,
+                                root_task_id=root_task_id,
+                                requested_by="flynn",
+                                owned_by=plano.destino,
+                            )
                         except Exception as exc:
                             logger.warning(
                                 "[Flynn] Delegação para %s falhou: %s",
@@ -2290,8 +2337,10 @@ async def receber_missao(req: MissaoRequest):
                 _log_atividade(f"Próxima missão na fila: [{proxima['id']}]")
 
             logger.info(
-                "[API-Flynn] [DONE] api_id=%s pipeline=%s tempo_ms=%s tokens=%s nas=%s cpf_id=%s",
+                "[API-Flynn] [DONE] api_id=%s task_id=%s parent_task_id=%s pipeline=%s tempo_ms=%s tokens=%s nas=%s cpf_id=%s",
                 mid,
+                task_context.get("task_id", "-"),
+                task_context.get("parent_task_id", "-"),
                 "cpf-completo",
                 tempo_total_ms,
                 resultado.get("tokens_cpf", 0),
@@ -2360,7 +2409,14 @@ async def receber_missao(req: MissaoRequest):
         _registrar_tarefa(task_record)
         await _atualizar_disc_work(task_context, "blocked", blockers=[str(e)])
         logger.error(f"[Flynn] ❌ Erro na missão [{mid}]: {e}", exc_info=True)
-        logger.info("[API-Flynn] [DONE] api_id=%s pipeline=%s tempo_ms=%s status=erro", mid, "cpf-completo", 0)
+        logger.info(
+            "[API-Flynn] [DONE] api_id=%s task_id=%s parent_task_id=%s pipeline=%s tempo_ms=%s status=erro",
+            mid,
+            task_context.get("task_id", "-"),
+            task_context.get("parent_task_id", "-"),
+            "cpf-completo",
+            0,
+        )
         logger.info("=============================================================")
         logger.info("🏁 FIM DA MISSAO")
         logger.info("=============================================================")
@@ -2651,6 +2707,15 @@ async def ultima_execucao():
     if not _ultima_execucao:
         raise HTTPException(status_code=404, detail="Nenhuma execução registrada.")
     return JSONResponse(_ultima_execucao)
+
+
+@app.get("/tarefas/{task_id}")
+async def obter_tarefa(task_id: str):
+    """Retorna a tarefa correlacionada por task_id para auditoria direta."""
+    task = _tarefas_estado.get(task_id)
+    if not task:
+        raise HTTPException(status_code=404, detail=f"Tarefa {task_id} não encontrada.")
+    return JSONResponse(task)
 
 
 @app.put("/disc/fases-concluidas")

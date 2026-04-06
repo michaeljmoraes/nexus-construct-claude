@@ -22,6 +22,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 from qdrant_client import QdrantClient
 from langfuse import Langfuse
+from shared.disc import apply_task_to_disc, build_task_context, build_task_record
 
 project_root = Path(__file__).parent.parent.parent.parent
 load_dotenv(project_root / ".env")
@@ -78,9 +79,11 @@ qdrant_client: QdrantClient = None
 disco_proposito: dict = {}
 playbook_local: dict = {}
 ultima_execucao: dict = {}
+_tarefas_estado: dict[str, dict] = {}
 
 DISC_PATH = Path(__file__).parent / "disc.yaml"
 PLAYBOOK_PATH = Path(__file__).parent / "playbook_local.yaml"
+TAREFAS_PATH = Path(__file__).parent / "tarefas_log.json"
 FORCE_COGNITIVE_MODE = os.getenv("NEXUS_FORCE_COGNITIVE_MISSIONS", "true").strip().lower() in {"1", "true", "yes", "on"}
 
 
@@ -253,9 +256,52 @@ def _registrar_ultima_execucao(payload: dict) -> None:
     )
 
 
+def _carregar_tarefas() -> dict[str, dict]:
+    if not TAREFAS_PATH.exists():
+        return {}
+    try:
+        data = yaml.safe_load(TAREFAS_PATH.read_text(encoding="utf-8")) or {}
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
+def _salvar_tarefas() -> None:
+    try:
+        TAREFAS_PATH.write_text(yaml.safe_dump(_tarefas_estado, allow_unicode=True, sort_keys=False), encoding="utf-8")
+    except Exception as exc:
+        logger.warning("[Oráculo] Falha ao salvar tarefas: %s", exc)
+
+
+def _registrar_tarefa(task: dict) -> None:
+    _tarefas_estado[task["task_id"]] = task
+    _salvar_tarefas()
+
+
+async def _atualizar_disc_work(task_context: dict, status: str, blockers: list[str] | None = None) -> None:
+    global disco_proposito
+    atualizado = apply_task_to_disc(
+        disco_proposito,
+        task_context=task_context,
+        role="reviewer",
+        status=status,
+        blockers=blockers,
+        next_checkpoint="mission_update",
+        default_report_to="flynn",
+        default_max_parallel_tasks=3,
+        default_escalation_targets=["flynn", "delphus"],
+    )
+    disco_proposito = atualizado
+    await asyncio.to_thread(
+        DISC_PATH.write_text,
+        yaml.safe_dump(disco_proposito, allow_unicode=True, sort_keys=False),
+        encoding="utf-8",
+    )
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    global dna, cpf_instance, qdrant_client, disco_proposito, playbook_local
+    global dna, cpf_instance, qdrant_client, disco_proposito, playbook_local, _tarefas_estado
 
     _log_moldura(
         "🟢 Oráculo inicializando",
@@ -277,6 +323,7 @@ async def lifespan(app: FastAPI):
     logger.info(f"[api] DNA carregado: {dna['name']}")
 
     disco_proposito = _carregar_yaml_com_autoheal(DISC_PATH, _default_disco())
+    _tarefas_estado = _carregar_tarefas()
     playbook_local = _carregar_yaml_com_autoheal(PLAYBOOK_PATH, _default_playbook())
 
     qdrant_host = os.getenv("QDRANT_HOST", "http://localhost:6333")
@@ -467,6 +514,15 @@ async def obter_ultima_execucao():
     return JSONResponse(ultima_execucao)
 
 
+@app.get("/tarefas/{task_id}")
+async def obter_tarefa(task_id: str):
+    """Retorna tarefa correlacionada por task_id para auditoria direta."""
+    task = _tarefas_estado.get(task_id)
+    if not task:
+        raise HTTPException(status_code=404, detail=f"Tarefa {task_id} não encontrada.")
+    return JSONResponse(task)
+
+
 @app.post("/validar-proposito")
 async def validar_proposito(req: ValidarPropositoRequest):
     """
@@ -647,6 +703,29 @@ async def receber_missao_livre(body: dict):
         raise HTTPException(status_code=400, detail="Missão sem descrição.")
 
     missao_id = f"OR-{uuid4().hex[:8].upper()}"
+    task_context = build_task_context(
+        mission_id=missao_id,
+        requested_by=body.get("requested_by", "flynn"),
+        owned_by=body.get("owned_by", "oraculo"),
+        incoming_task_id=body.get("task_id"),
+        incoming_parent_task_id=body.get("parent_task_id"),
+        incoming_root_task_id=body.get("root_task_id"),
+    )
+    task_record = build_task_record(
+        task_context=task_context,
+        title=f"Missão Oráculo {missao_id}",
+        description=descricao,
+        status="in_progress",
+        priority="media",
+        current_role="reviewer",
+        acceptance_criteria=["parecer da missão registrado"],
+        evidence=[{"type": "log", "reference": f"missao:{missao_id}"}],
+        summary="Missão iniciada",
+        status_note="in_progress",
+        next_action="avaliar missão conforme playbook",
+    )
+    _registrar_tarefa(task_record)
+    await _atualizar_disc_work(task_context, "in_progress")
     inicio = time.perf_counter()
     classificacao = _classificar_missao(descricao)
     workflow_candidates = _workflow_candidates(descricao)
@@ -657,8 +736,10 @@ async def receber_missao_livre(body: dict):
     logger.info("=============================================================")
     logger.info("[API-Oraculo] [TRACE] api_id=%s", missao_id)
     logger.info(
-        "[API-Oraculo] [REQ] api_id=%s classe=%s pipeline=%s prioridade=%s missao=\"%s\"",
+        "[API-Oraculo] [REQ] api_id=%s task_id=%s parent_task_id=%s classe=%s pipeline=%s prioridade=%s missao=\"%s\"",
         missao_id,
+        task_context.get("task_id", "-"),
+        task_context.get("parent_task_id", "-"),
         classificacao["mission_class"],
         pipeline,
         body.get("prioridade", "n/a"),
@@ -706,11 +787,29 @@ async def receber_missao_livre(body: dict):
             "classificacao": classificacao,
             "workflow_candidates": workflow_candidates,
             "timestamp": datetime.now().isoformat(),
+            "task_context": task_context,
         }
         _registrar_ultima_execucao(payload)
+        task_record = build_task_record(
+            task_context=task_context,
+            title=f"Missão Oráculo {missao_id}",
+            description=descricao,
+            status="completed",
+            priority="media",
+            current_role="reviewer",
+            acceptance_criteria=["parecer da missão registrado"],
+            evidence=[{"type": "log", "reference": f"missao:{missao_id}"}],
+            summary="Missão concluída",
+            status_note="completed",
+            next_action="aguardar próxima missão",
+        )
+        _registrar_tarefa(task_record)
+        await _atualizar_disc_work(task_context, "completed")
         logger.info(
-            "[API-Oraculo] [DONE] api_id=%s pipeline=%s tempo_ms=%s tokens=%s resposta=\"%s\"",
+            "[API-Oraculo] [DONE] api_id=%s task_id=%s parent_task_id=%s pipeline=%s tempo_ms=%s tokens=%s resposta=\"%s\"",
             missao_id,
+            task_context.get("task_id", "-"),
+            task_context.get("parent_task_id", "-"),
             pipeline,
             tempo_total_ms,
             tokens_cpf,
@@ -732,9 +831,34 @@ async def receber_missao_livre(body: dict):
                 "tempo_total_ms": tempo_total_ms,
                 "classificacao": classificacao,
                 "workflow_candidates": workflow_candidates,
+                "task_context": task_context,
             }
         )
-        logger.error("[API-Oraculo] [DONE] api_id=%s pipeline=%s tempo_ms=%s erro=%s", missao_id, pipeline, tempo_total_ms, e)
+        task_record = build_task_record(
+            task_context=task_context,
+            title=f"Missão Oráculo {missao_id}",
+            description=descricao,
+            status="blocked",
+            priority="media",
+            current_role="reviewer",
+            acceptance_criteria=["erro da missão registrado"],
+            evidence=[{"type": "log", "reference": f"missao:{missao_id}"}],
+            summary="Missão bloqueada por erro",
+            status_note="blocked",
+            blocker_reason=str(e),
+            next_action="reanalisar validação e contexto",
+        )
+        _registrar_tarefa(task_record)
+        await _atualizar_disc_work(task_context, "blocked", blockers=[str(e)])
+        logger.error(
+            "[API-Oraculo] [DONE] api_id=%s task_id=%s parent_task_id=%s pipeline=%s tempo_ms=%s erro=%s",
+            missao_id,
+            task_context.get("task_id", "-"),
+            task_context.get("parent_task_id", "-"),
+            pipeline,
+            tempo_total_ms,
+            e,
+        )
         logger.info("=============================================================")
         logger.info("🏁 FIM DA MISSAO")
         logger.info("=============================================================")

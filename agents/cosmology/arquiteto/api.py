@@ -1011,8 +1011,10 @@ async def receber_missao(req: MissaoRequest):
     roteamento = _definir_roteamento_hibrido(classificacao, req.descricao)
     pipeline = "fast-path" if roteamento.deterministic_fast_mode else "cpf-completo"
     logger.info(
-        "[API-Arquiteto] [REQ] api_id=%s classe=%s pipeline=%s prioridade=%s missao=\"%s\"",
+        "[API-Arquiteto] [REQ] api_id=%s task_id=%s parent_task_id=%s classe=%s pipeline=%s prioridade=%s missao=\"%s\"",
         missao_id,
+        task_context.get("task_id", "-"),
+        task_context.get("parent_task_id", "-"),
         classificacao.mission_class,
         pipeline,
         "n/a",
@@ -1057,7 +1059,15 @@ async def receber_missao(req: MissaoRequest):
                 "task_context": task_context,
             }
             asyncio.create_task(_executar_missao_async(missao_id, req.descricao, classificacao, roteamento, task_context))
-            logger.info("[API-Arquiteto] [DONE] api_id=%s pipeline=%s tempo_ms=%s status=%s", missao_id, pipeline, 0, "aceita_async")
+            logger.info(
+                "[API-Arquiteto] [DONE] api_id=%s task_id=%s parent_task_id=%s pipeline=%s tempo_ms=%s status=%s",
+                missao_id,
+                task_context.get("task_id", "-"),
+                task_context.get("parent_task_id", "-"),
+                pipeline,
+                0,
+                "aceita_async",
+            )
             logger.info("=============================================================")
             logger.info("🏁 FIM DA MISSAO")
             logger.info("=============================================================")
@@ -1078,8 +1088,10 @@ async def receber_missao(req: MissaoRequest):
         payload = await _processar_missao(missao_id, req.descricao, classificacao, roteamento, inicio_perf, task_context)
         payload["modo_execucao"] = "sync"
         logger.info(
-            "[API-Arquiteto] [DONE] api_id=%s pipeline=%s tempo_ms=%s status=%s",
+            "[API-Arquiteto] [DONE] api_id=%s task_id=%s parent_task_id=%s pipeline=%s tempo_ms=%s status=%s",
             missao_id,
+            task_context.get("task_id", "-"),
+            task_context.get("parent_task_id", "-"),
             pipeline,
             payload.get("tempo_total_ms", 0),
             payload.get("status", "sucesso"),
@@ -1120,6 +1132,14 @@ async def status_missao(missao_id: str):
     if payload is None:
         raise HTTPException(status_code=404, detail="Missão não encontrada.")
     return JSONResponse({"missao_id": missao_id, **payload})
+
+
+@app.get("/tarefas/{task_id}")
+async def status_tarefa(task_id: str):
+    payload = _tarefas_estado.get(task_id)
+    if payload is None:
+        raise HTTPException(status_code=404, detail="Tarefa não encontrada.")
+    return JSONResponse(payload)
 
 
 @app.get("/dna")

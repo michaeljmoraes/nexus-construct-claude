@@ -623,6 +623,15 @@ async def get_missao_detalhe(missao_id: str):
     return JSONResponse(estado)
 
 
+@app.get("/tarefas/{task_id}")
+async def get_tarefa_detalhe(task_id: str):
+    """Consulta estado detalhado de uma tarefa do Zelador."""
+    estado = _tarefas_estado.get(task_id)
+    if not estado:
+        raise HTTPException(status_code=404, detail=f"Tarefa {task_id} não encontrada.")
+    return JSONResponse(estado)
+
+
 async def _executar_missao(missao_id: str, req: MissaoRequest, task_context: dict[str, Any]) -> dict[str, Any]:
     descricao = (req.descricao or "").strip()
     inicio = time.perf_counter()
@@ -783,8 +792,10 @@ async def receber_missao(req: MissaoRequest, background_tasks: BackgroundTasks):
     logger.info("=============================================================")
     logger.info("[API-Zelador] [TRACE] api_id=%s", missao_id)
     logger.info(
-        "[API-Zelador] [REQ] api_id=%s classe=%s pipeline=%s prioridade=%s missao=\"%s\"",
+        "[API-Zelador] [REQ] api_id=%s task_id=%s parent_task_id=%s classe=%s pipeline=%s prioridade=%s missao=\"%s\"",
         missao_id,
+        task_context.get("task_id", "-"),
+        task_context.get("parent_task_id", "-"),
         classificacao["mission_class"],
         pipeline,
         "n/a",
@@ -808,7 +819,16 @@ async def receber_missao(req: MissaoRequest, background_tasks: BackgroundTasks):
                 "task_context": task_context,
             },
         )
-        logger.info("[API-Zelador] [DONE] api_id=%s pipeline=%s tempo_ms=%s tokens=%s status=%s", missao_id, pipeline, 0, 0, "enfileirada")
+        logger.info(
+            "[API-Zelador] [DONE] api_id=%s task_id=%s parent_task_id=%s pipeline=%s tempo_ms=%s tokens=%s status=%s",
+            missao_id,
+            task_context.get("task_id", "-"),
+            task_context.get("parent_task_id", "-"),
+            pipeline,
+            0,
+            0,
+            "enfileirada",
+        )
         logger.info("=============================================================")
         logger.info("🏁 FIM DA MISSAO")
         logger.info("=============================================================")
@@ -826,8 +846,10 @@ async def receber_missao(req: MissaoRequest, background_tasks: BackgroundTasks):
 
     payload = await _executar_missao(missao_id, req, task_context)
     logger.info(
-        "[API-Zelador] [DONE] api_id=%s pipeline=%s tempo_ms=%s tokens=%s status=%s",
+        "[API-Zelador] [DONE] api_id=%s task_id=%s parent_task_id=%s pipeline=%s tempo_ms=%s tokens=%s status=%s",
         missao_id,
+        task_context.get("task_id", "-"),
+        task_context.get("parent_task_id", "-"),
         payload.get("pipeline", pipeline),
         payload.get("tempo_total_ms", 0),
         (payload.get("tokens_breakdown", {}) or {}).get("total_tokens", 0),
