@@ -52,6 +52,7 @@ from shared.nexus_workflows import (
     workflow_match_to_dict,
     workflow_to_dict,
 )
+from shared.disc import apply_task_to_disc, build_task_context, build_task_record
 from neuro import na5_memoria, na8_consciencia
 import checkpoint as ckpt
 
@@ -110,6 +111,7 @@ _deterministic_keywords_set: set[str] = set()  # Carregado ao iniciar
 
 _CONFIG_PATH = Path(__file__).parent / "ciclo_config.json"
 _MISSOES_PATH = Path(__file__).parent / "missoes_log.json"
+_TAREFAS_PATH = Path(__file__).parent / "tarefas_log.json"
 _DEFAULT_INTERVAL = 1800
 _ZELADOR_CACHE_TTL = int(os.getenv("FLYNN_ZELADOR_CACHE_TTL", "15"))
 _HEALTH_CACHE_TTL = int(os.getenv("FLYNN_HEALTH_CACHE_TTL", "30"))
@@ -120,6 +122,7 @@ _health_cache_payload: dict = {}
 _health_cache_ts: float = 0.0
 llm_client: AsyncOpenAI | None = None
 health_llm_client: AsyncOpenAI | None = None
+_tarefas_estado: dict[str, dict[str, Any]] = {}
 
 _CPF_KEYWORDS_SEED_PATH = Path(__file__).parent / "cpf_keywords.yaml"
 _OBS_PLAYBOOK_PATH = Path(__file__).parent / "operational_playbook.yaml"
@@ -774,6 +777,62 @@ def _salvar_missoes() -> None:
         logger.warning(f"[Flynn] Erro ao salvar missões: {e}")
 
 
+def _carregar_tarefas() -> dict[str, dict[str, Any]]:
+    if _TAREFAS_PATH.exists():
+        try:
+            data = json.loads(_TAREFAS_PATH.read_text(encoding="utf-8"))
+            return data if isinstance(data, dict) else {}
+        except Exception:
+            return {}
+    return {}
+
+
+def _salvar_tarefas() -> None:
+    try:
+        _TAREFAS_PATH.write_text(json.dumps(_tarefas_estado, indent=2, ensure_ascii=False), encoding="utf-8")
+    except Exception as exc:
+        logger.warning("[Flynn] Erro ao salvar tarefas: %s", exc)
+
+
+def _registrar_tarefa(task: dict[str, Any]) -> None:
+    _tarefas_estado[task["task_id"]] = task
+    _salvar_tarefas()
+
+
+def _carregar_disc_flynn() -> dict[str, Any]:
+    disc_path = Path(__file__).parent / "disc.yaml"
+    if not disc_path.exists():
+        return {}
+    try:
+        data = yaml.safe_load(disc_path.read_text(encoding="utf-8")) or {}
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
+def _salvar_disc_flynn(disc: dict[str, Any]) -> None:
+    disc_path = Path(__file__).parent / "disc.yaml"
+    disc_path.write_text(yaml.safe_dump(disc, allow_unicode=True, sort_keys=False), encoding="utf-8")
+
+
+async def _atualizar_disc_work(task_context: dict[str, Any], status: str, blockers: list[str] | None = None) -> None:
+    disc = _carregar_disc_flynn()
+    if not disc:
+        return
+    atualizado = apply_task_to_disc(
+        disc,
+        task_context=task_context,
+        role="leader",
+        status=status,
+        blockers=blockers,
+        next_checkpoint="mission_update",
+        default_report_to="delphus",
+        default_max_parallel_tasks=5,
+        default_escalation_targets=["oraculo", "delphus"],
+    )
+    await asyncio.to_thread(_salvar_disc_flynn, atualizado)
+
+
 def _log_atividade(msg: str) -> None:
     """Registra no estado em tempo real para o painel ver."""
     ts = datetime.now().strftime("%H:%M:%S")
@@ -1085,7 +1144,7 @@ async def _loop_consciencia():
 # ── Lifespan ───────────────────────────────────────────────────────────────────
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    global dna, cpf_instance, qdrant_client, _ciclo_task, llm_client, health_llm_client, _cpf_keywords_catalog
+    global dna, cpf_instance, qdrant_client, _ciclo_task, llm_client, health_llm_client, _cpf_keywords_catalog, _tarefas_estado
 
     logger.info("=" * 60)
     logger.info("🟦 FLYNN INICIALIZANDO — Criador da Grid despertando. [%s]", _boot_tag())
@@ -1163,6 +1222,10 @@ async def lifespan(app: FastAPI):
         _estado_atual["missoes"] = missoes_salvas
         logger.info(f"[Flynn] ✓ {len(missoes_salvas)} missões carregadas do disco.")
 
+    _tarefas_estado = _carregar_tarefas()
+    if _tarefas_estado:
+        logger.info(f"[Flynn] ✓ {len(_tarefas_estado)} tarefas carregadas do disco.")
+
     # Verificar checkpoint pendente
     if ckpt.existe():
         cp = ckpt.carregar()
@@ -1220,6 +1283,11 @@ class MissaoRequest(BaseModel):
     comando: list[str] | str | None = None
     script_nome: Optional[str] = None
     script_conteudo: Optional[str] = None
+    task_id: str | None = None
+    parent_task_id: str | None = None
+    root_task_id: str | None = None
+    requested_by: str = "delphus"
+    owned_by: str = "flynn"
 
 class ScriptRequest(BaseModel):
     nome: str
@@ -1827,6 +1895,28 @@ async def receber_missao(req: MissaoRequest):
         # Se houver missão em execução, enfileirar a nova
         if _missao_em_execucao is not None:
             mid = f"ML-{len(_estado_atual['missoes'])+len(_fila_missoes)+1:03d}"
+            task_context = build_task_context(
+                mission_id=mid,
+                requested_by=req.requested_by,
+                owned_by=req.owned_by,
+                incoming_task_id=req.task_id,
+                incoming_parent_task_id=req.parent_task_id,
+                incoming_root_task_id=req.root_task_id,
+            )
+            task_record = build_task_record(
+                task_context=task_context,
+                title=f"Missão Flynn {mid}",
+                description=req.descricao,
+                status="pending",
+                priority="media",
+                current_role="leader",
+                acceptance_criteria=["missão processada e resposta registrada"],
+                evidence=[{"type": "log", "reference": f"missao:{mid}"}],
+                summary="Missão enfileirada",
+                status_note="pending",
+                next_action="aguardar liberação da fila",
+            )
+            _registrar_tarefa(task_record)
             _fila_missoes.append({
                 "id": mid,
                 "descricao": req.descricao,
@@ -1836,6 +1926,7 @@ async def receber_missao(req: MissaoRequest):
                 "script_nome": req.script_nome,
                 "script_conteudo": req.script_conteudo,
                 "auto_executar": req.auto_executar,
+                "task_context": task_context,
             })
             logger.info(
                 f"[Flynn] ⏳ Missão [{mid}] enfileirada (fila: {len(_fila_missoes)}). "
@@ -1852,11 +1943,36 @@ async def receber_missao(req: MissaoRequest):
                 "missao_id": mid,
                 "fila_posicao": len(_fila_missoes),
                 "missao_ativa": _missao_em_execucao,
+                "task_context": task_context,
             }, status_code=202)
         
         # Nenhuma missão em execução: iniciar nova
         mid = f"ML-{len(_estado_atual['missoes'])+1:03d}"
         _missao_em_execucao = mid
+
+    task_context = build_task_context(
+        mission_id=mid,
+        requested_by=req.requested_by,
+        owned_by=req.owned_by,
+        incoming_task_id=req.task_id,
+        incoming_parent_task_id=req.parent_task_id,
+        incoming_root_task_id=req.root_task_id,
+    )
+    task_record = build_task_record(
+        task_context=task_context,
+        title=f"Missão Flynn {mid}",
+        description=req.descricao,
+        status="in_progress",
+        priority="media",
+        current_role="leader",
+        acceptance_criteria=["missão processada e resposta registrada"],
+        evidence=[{"type": "log", "reference": f"missao:{mid}"}],
+        summary="Missão iniciada",
+        status_note="in_progress",
+        next_action="executar pipeline da missão",
+    )
+    _registrar_tarefa(task_record)
+    await _atualizar_disc_work(task_context, "in_progress")
 
     logger.info("=============================================================")
     logger.info("🚀 INICIO DA MISSAO")
@@ -1875,7 +1991,6 @@ async def receber_missao(req: MissaoRequest):
         logger.info(linha)
     logger.info("[MISSION.TEXT] MISSAO_INTEGRAL_END")
 
-    mid = f"ML-{len(_estado_atual['missoes'])+1:03d}"
     # Isola o output do modal por missão: evita misturar logs de NAs da execução anterior.
     try:
         from na_bus import clear as clear_na_bus
@@ -2144,8 +2259,24 @@ async def receber_missao(req: MissaoRequest):
                 "acao_planejada": plano.as_dict(),
                 "acao_executada": acao_executada,
                 "execucao": acao_executada,
+                "task_context": task_context,
             }
         )
+        task_record = build_task_record(
+            task_context=task_context,
+            title=f"Missão Flynn {mid}",
+            description=req.descricao,
+            status="completed",
+            priority="media",
+            current_role="leader",
+            acceptance_criteria=["resposta da missão registrada"],
+            evidence=[{"type": "log", "reference": f"missao:{mid}"}],
+            summary="Missão concluída",
+            status_note="completed",
+            next_action="aguardar próxima missão",
+        )
+        _registrar_tarefa(task_record)
+        await _atualizar_disc_work(task_context, "completed")
         
         # Marcar missão como concluída e processar próxima da fila
         async with _lock_missao:
@@ -2195,6 +2326,7 @@ async def receber_missao(req: MissaoRequest):
             "acao_planejada": plano.as_dict(),
             "acao_executada": acao_executada,
             "execucao": acao_executada,
+            "task_context": task_context,
         })
     except Exception as e:
         async with _lock_missao:
@@ -2208,8 +2340,25 @@ async def receber_missao(req: MissaoRequest):
                 "missao_id": mid,
                 "erro": str(e),
                 "descricao": req.descricao,
+                "task_context": task_context,
             }
         )
+        task_record = build_task_record(
+            task_context=task_context,
+            title=f"Missão Flynn {mid}",
+            description=req.descricao,
+            status="blocked",
+            priority="media",
+            current_role="leader",
+            acceptance_criteria=["erro registrado e reportado"],
+            evidence=[{"type": "log", "reference": f"missao:{mid}"}],
+            summary="Missão bloqueada por erro",
+            status_note="blocked",
+            blocker_reason=str(e),
+            next_action="reanalisar classificação e ação planejada",
+        )
+        _registrar_tarefa(task_record)
+        await _atualizar_disc_work(task_context, "blocked", blockers=[str(e)])
         logger.error(f"[Flynn] ❌ Erro na missão [{mid}]: {e}", exc_info=True)
         logger.info("[API-Flynn] [DONE] api_id=%s pipeline=%s tempo_ms=%s status=erro", mid, "cpf-completo", 0)
         logger.info("=============================================================")

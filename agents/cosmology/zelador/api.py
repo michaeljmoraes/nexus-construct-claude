@@ -28,6 +28,7 @@ from dotenv import load_dotenv
 from fastapi import FastAPI, BackgroundTasks, HTTPException
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
+from shared.disc import apply_task_to_disc, build_task_context, build_task_record
 
 project_root = Path(__file__).parent.parent.parent.parent
 load_dotenv(project_root / ".env")
@@ -53,7 +54,9 @@ disco_operacional: dict[str, Any] = {}
 playbook_local: dict[str, Any] = {}
 ultima_execucao: dict[str, Any] = {}
 missoes_estado: dict[str, dict[str, Any]] = {}
+_tarefas_estado: dict[str, dict[str, Any]] = {}
 _missao_lock = asyncio.Lock()
+_TAREFAS_PATH = Path(__file__).parent / "tarefas_log.json"
 
 # ── Configuração dos serviços monitorados ─────────────────────────────────────
 _LITELLM_HOST = os.getenv("NEXUS_LITELLM_URL", os.getenv("LITELLM_URL", "http://host.docker.internal:11434"))
@@ -264,6 +267,49 @@ def _token_breakdown(tokens: int) -> dict[str, int]:
     }
 
 
+def _carregar_tarefas() -> dict[str, dict[str, Any]]:
+    if not _TAREFAS_PATH.exists():
+        return {}
+    try:
+        data = json.loads(_TAREFAS_PATH.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
+def _salvar_tarefas() -> None:
+    try:
+        _TAREFAS_PATH.write_text(json.dumps(_tarefas_estado, ensure_ascii=False, indent=2), encoding="utf-8")
+    except Exception as exc:
+        logger.warning("[Zelador] Falha ao persistir tarefas: %s", exc)
+
+
+def _registrar_tarefa(task: dict[str, Any]) -> None:
+    _tarefas_estado[task["task_id"]] = task
+    _salvar_tarefas()
+
+
+async def _atualizar_disc_work(task_context: dict[str, Any], status: str, blockers: list[str] | None = None) -> None:
+    global disco_operacional
+    atualizado = apply_task_to_disc(
+        disco_operacional,
+        task_context=task_context,
+        role="executor",
+        status=status,
+        blockers=blockers,
+        next_checkpoint="mission_update",
+        default_report_to="flynn",
+        default_max_parallel_tasks=4,
+        default_escalation_targets=["flynn", "delphus"],
+    )
+    disco_operacional = atualizado
+    await asyncio.to_thread(
+        DISC_PATH.write_text,
+        yaml.safe_dump(disco_operacional, allow_unicode=True, sort_keys=False),
+        encoding="utf-8",
+    )
+
+
 def _registrar_ultima_execucao(payload: dict[str, Any]) -> None:
     global ultima_execucao
     ultima_execucao = {
@@ -380,7 +426,7 @@ async def verificar_redis() -> dict[str, Any]:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    global disco_operacional, playbook_local
+    global disco_operacional, playbook_local, _tarefas_estado
     _log_moldura(
         "🔧 Zelador inicializando",
         [
@@ -394,6 +440,7 @@ async def lifespan(app: FastAPI):
     logger.info("🟦 NEXUS AGENT INICIALIZANDO: zelador")
     logger.info("=============================================================")
     disco_operacional = _carregar_yaml_com_autoheal(DISC_PATH, _default_disc())
+    _tarefas_estado = _carregar_tarefas()
     playbook_local = _carregar_yaml_com_autoheal(PLAYBOOK_PATH, _default_playbook())
     logger.info("[system.init] ✓ Disco: Mapeado (%s)", DISC_PATH.as_posix())
     logger.info("[system.init] ✓ Playbook: Carregado (%s)", PLAYBOOK_PATH.as_posix())
@@ -538,6 +585,11 @@ class MissaoRequest(BaseModel):
     comando: str | list[str] | None = None
     cwd: str | None = None
     timeout_seconds: int = 30
+    task_id: str | None = None
+    parent_task_id: str | None = None
+    root_task_id: str | None = None
+    requested_by: str = "flynn"
+    owned_by: str = "zelador"
 
 
 class HostExecRequest(BaseModel):
@@ -571,7 +623,7 @@ async def get_missao_detalhe(missao_id: str):
     return JSONResponse(estado)
 
 
-async def _executar_missao(missao_id: str, req: MissaoRequest) -> dict[str, Any]:
+async def _executar_missao(missao_id: str, req: MissaoRequest, task_context: dict[str, Any]) -> dict[str, Any]:
     descricao = (req.descricao or "").strip()
     inicio = time.perf_counter()
     classificacao = _classificar_missao(descricao)
@@ -639,7 +691,23 @@ async def _executar_missao(missao_id: str, req: MissaoRequest) -> dict[str, Any]
             "tokens_info": _token_info(0),
             "tokens_breakdown": _token_breakdown(0),
             "timestamp": datetime.now().isoformat(),
+            "task_context": task_context,
         }
+        task_record = build_task_record(
+            task_context=task_context,
+            title=f"Missão Zelador {missao_id}",
+            description=descricao,
+            status="completed" if acao != "nao_suportado" else "canceled",
+            priority="media",
+            current_role="executor",
+            acceptance_criteria=["resultado operacional registrado"],
+            evidence=[{"type": "log", "reference": f"missao:{missao_id}"}],
+            summary="Missão processada",
+            status_note=payload["status"],
+            next_action="aguardar próxima missão",
+        )
+        _registrar_tarefa(task_record)
+        await _atualizar_disc_work(task_context, "completed" if acao != "nao_suportado" else "idle")
         await _registrar_estado_missao(missao_id, payload)
         _registrar_ultima_execucao(payload)
         return payload
@@ -653,7 +721,24 @@ async def _executar_missao(missao_id: str, req: MissaoRequest) -> dict[str, Any]
             "timestamp": datetime.now().isoformat(),
             "tokens_info": _token_info(0),
             "tokens_breakdown": _token_breakdown(0),
+            "task_context": task_context,
         }
+        task_record = build_task_record(
+            task_context=task_context,
+            title=f"Missão Zelador {missao_id}",
+            description=descricao,
+            status="blocked",
+            priority="media",
+            current_role="executor",
+            acceptance_criteria=["erro registrado e reportado"],
+            evidence=[{"type": "log", "reference": f"missao:{missao_id}"}],
+            summary="Missão bloqueada por erro",
+            status_note="blocked",
+            blocker_reason=str(exc),
+            next_action="reanalisar comando e dependências",
+        )
+        _registrar_tarefa(task_record)
+        await _atualizar_disc_work(task_context, "blocked", blockers=[str(exc)])
         await _registrar_estado_missao(missao_id, erro_payload)
         _registrar_ultima_execucao(erro_payload)
         return erro_payload
@@ -667,6 +752,29 @@ async def receber_missao(req: MissaoRequest, background_tasks: BackgroundTasks):
         return JSONResponse({"status": "erro", "motivo": "missao_invalida"}, status_code=400)
 
     missao_id = f"ZL-{uuid4().hex[:8].upper()}"
+    task_context = build_task_context(
+        mission_id=missao_id,
+        requested_by=req.requested_by,
+        owned_by=req.owned_by,
+        incoming_task_id=req.task_id,
+        incoming_parent_task_id=req.parent_task_id,
+        incoming_root_task_id=req.root_task_id,
+    )
+    task_record = build_task_record(
+        task_context=task_context,
+        title=f"Missão Zelador {missao_id}",
+        description=descricao,
+        status="in_progress",
+        priority="media",
+        current_role="executor",
+        acceptance_criteria=["resultado operacional registrado"],
+        evidence=[{"type": "log", "reference": f"missao:{missao_id}"}],
+        summary="Missão iniciada",
+        status_note="in_progress",
+        next_action="executar rotina operacional",
+    )
+    _registrar_tarefa(task_record)
+    await _atualizar_disc_work(task_context, "in_progress")
     classificacao = _classificar_missao(descricao)
     pipeline = "fast-path" if classificacao["mission_class"] == "deterministica" else "analise-controlada"
 
@@ -688,7 +796,7 @@ async def receber_missao(req: MissaoRequest, background_tasks: BackgroundTasks):
     logger.info("[MISSION.TEXT] MISSAO_INTEGRAL_END")
 
     if req.executar_async:
-        background_tasks.add_task(_executar_missao, missao_id, req)
+        background_tasks.add_task(_executar_missao, missao_id, req, task_context)
         await _registrar_estado_missao(
             missao_id,
             {
@@ -697,6 +805,7 @@ async def receber_missao(req: MissaoRequest, background_tasks: BackgroundTasks):
                 "status": "enfileirada",
                 "modo": "async",
                 "timestamp": datetime.now().isoformat(),
+                "task_context": task_context,
             },
         )
         logger.info("[API-Zelador] [DONE] api_id=%s pipeline=%s tempo_ms=%s tokens=%s status=%s", missao_id, pipeline, 0, 0, "enfileirada")
@@ -710,11 +819,12 @@ async def receber_missao(req: MissaoRequest, background_tasks: BackgroundTasks):
                 "modo": "async",
                 "missao_id": missao_id,
                 "consulta": f"/missao/{missao_id}",
+                "task_context": task_context,
             },
             status_code=202,
         )
 
-    payload = await _executar_missao(missao_id, req)
+    payload = await _executar_missao(missao_id, req, task_context)
     logger.info(
         "[API-Zelador] [DONE] api_id=%s pipeline=%s tempo_ms=%s tokens=%s status=%s",
         missao_id,

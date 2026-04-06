@@ -16,6 +16,7 @@ from .indexer import (
     index_program_disc_snapshot,
     render_disc_compliance_report,
 )
+from .task_context import apply_task_to_disc, build_task_context, build_task_record, utc_now_iso
 
 __all__ = [
     "build_program_disc",
@@ -34,4 +35,8 @@ __all__ = [
     "build_disc_compliance_report",
     "render_disc_compliance_report",
     "index_program_disc_snapshot",
+    "utc_now_iso",
+    "build_task_context",
+    "build_task_record",
+    "apply_task_to_disc",
 ]

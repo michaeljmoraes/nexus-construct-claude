@@ -32,6 +32,7 @@ from shared.nexus_workflows import (
     workflow_match_to_dict,
     workflow_to_dict,
 )
+from shared.disc import apply_task_to_disc, build_task_context, build_task_record
 
 # Adjust sys.path to find shared module
 project_root = Path(__file__).parent.parent.parent.parent
@@ -63,8 +64,10 @@ qdrant_client: QdrantClient = None
 disc_proposito: dict = {}
 _missao_seq: int = 0
 _missoes_async: dict[str, dict] = {}
+_tarefas_estado: dict[str, dict[str, Any]] = {}
 
 _DISC_PROPOSITO_PATH = Path(__file__).parent / "disc.yaml"
+_TAREFAS_PATH = Path(__file__).parent / "tarefas_log.json"
 _EXECUTOR_BASE_NEURONS = ["na7", "na2", "na6", "na1"]
 _CONTINUITY_NEURONS = ["na5", "na9"]
 _COGNITIVE_NEURONS = ["na3", "na4"]
@@ -112,6 +115,45 @@ def _next_missao_id() -> str:
     global _missao_seq
     _missao_seq += 1
     return f"MA-{_missao_seq:03d}"
+
+
+def _carregar_tarefas() -> dict[str, dict[str, Any]]:
+    if not _TAREFAS_PATH.exists():
+        return {}
+    try:
+        data = json.loads(_TAREFAS_PATH.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
+def _salvar_tarefas() -> None:
+    try:
+        _TAREFAS_PATH.write_text(json.dumps(_tarefas_estado, ensure_ascii=False, indent=2), encoding="utf-8")
+    except Exception as exc:
+        logger.warning("[Arquiteto] Falha ao persistir tarefas: %s", exc)
+
+
+def _registrar_tarefa(task: dict[str, Any]) -> None:
+    _tarefas_estado[task["task_id"]] = task
+    _salvar_tarefas()
+
+
+async def _atualizar_disc_work(task_context: dict[str, Any], status: str, blockers: list[str] | None = None) -> None:
+    global disc_proposito
+    atualizado = apply_task_to_disc(
+        disc_proposito,
+        task_context=task_context,
+        role="executor",
+        status=status,
+        blockers=blockers,
+        next_checkpoint="mission_update",
+        default_report_to="flynn",
+        default_max_parallel_tasks=3,
+        default_escalation_targets=["oraculo", "flynn"],
+    )
+    disc_proposito = atualizado
+    await asyncio.to_thread(_salvar_disc_proposito, disc_proposito)
 
 
 def _normalizar_texto(valor: str) -> str:
@@ -426,7 +468,7 @@ def _definir_roteamento_hibrido(classificacao: MissionClassification, descricao:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    global dna, cpf_instance, qdrant_client, disc_proposito
+    global dna, cpf_instance, qdrant_client, disc_proposito, _tarefas_estado
 
     logger.info("=" * 60)
     logger.info("🔵 ARQUITETO INICIALIZANDO — construtor da civilização [%s]", _boot_tag())
@@ -441,6 +483,7 @@ async def lifespan(app: FastAPI):
     logger.info(f"DNA carregado: {dna['name']}")
 
     disc_proposito = await _garantir_disc_proposito()
+    _tarefas_estado = _carregar_tarefas()
     dna["disco_proposito"] = disc_proposito
     logger.info(
         "Disco de propósito carregado: %s",
@@ -510,6 +553,11 @@ class CriarAgenteRequest(BaseModel):
 class MissaoRequest(BaseModel):
     descricao: str
     modo_execucao: Literal["auto", "sync", "async"] = "auto"
+    task_id: str | None = None
+    parent_task_id: str | None = None
+    root_task_id: str | None = None
+    requested_by: str = "flynn"
+    owned_by: str = "arquiteto"
 
 
 class HostExecRequest(BaseModel):
@@ -636,6 +684,7 @@ async def _processar_missao(
     classificacao: MissionClassification,
     roteamento: RoutingDecision,
     inicio_perf: float,
+    task_context: dict[str, Any],
 ) -> dict:
     execucao: dict = {"tipo": "nenhuma", "ok": True, "motivo": "sem ação operacional síncrona para esta missão"}
     try:
@@ -665,6 +714,22 @@ async def _processar_missao(
     )
     logger.info("[Arquiteto] Missão [%s] tempo total: %sms", missao_id, tempo_total_ms)
 
+    task_record = build_task_record(
+        task_context=task_context,
+        title=f"Missão Arquiteto {missao_id}",
+        description=descricao,
+        status="completed",
+        priority="media",
+        current_role="executor",
+        acceptance_criteria=["resposta da missão registrada"],
+        evidence=[{"type": "log", "reference": f"missao:{missao_id}"}],
+        summary="Missão concluída",
+        status_note="completed",
+        next_action="aguardar próxima missão",
+    )
+    _registrar_tarefa(task_record)
+    await _atualizar_disc_work(task_context, "completed")
+
     return {
         "status": "sucesso",
         "missao_id": missao_id,
@@ -679,6 +744,7 @@ async def _processar_missao(
         "roteamento": asdict(roteamento),
         "execucao": execucao,
         "disco_proposito": disc_proposito,
+        "task_context": task_context,
     }
 
 
@@ -687,6 +753,7 @@ async def _executar_missao_async(
     descricao: str,
     classificacao: MissionClassification,
     roteamento: RoutingDecision,
+    task_context: dict[str, Any],
 ) -> None:
     _missoes_async[missao_id] = {
         **_missoes_async.get(missao_id, {}),
@@ -695,7 +762,7 @@ async def _executar_missao_async(
     }
     inicio_perf = time.perf_counter()
     try:
-        result = await _processar_missao(missao_id, descricao, classificacao, roteamento, inicio_perf)
+        result = await _processar_missao(missao_id, descricao, classificacao, roteamento, inicio_perf, task_context)
         _missoes_async[missao_id] = {
             **_missoes_async.get(missao_id, {}),
             "status": "concluida",
@@ -704,6 +771,22 @@ async def _executar_missao_async(
         }
     except Exception as exc:
         logger.exception("[Arquiteto] ❌ Missão async [%s] falhou: %s", missao_id, exc)
+        task_record = build_task_record(
+            task_context=task_context,
+            title=f"Missão Arquiteto {missao_id}",
+            description=descricao,
+            status="failed",
+            priority="media",
+            current_role="executor",
+            acceptance_criteria=["registrar falha com contexto"],
+            evidence=[{"type": "log", "reference": f"missao:{missao_id}"}],
+            summary="Missão falhou",
+            status_note="failed",
+            blocker_reason=str(exc),
+            next_action="reanalisar rota da missão",
+        )
+        _registrar_tarefa(task_record)
+        await _atualizar_disc_work(task_context, "blocked", blockers=[str(exc)])
         _missoes_async[missao_id] = {
             **_missoes_async.get(missao_id, {}),
             "status": "falha",
@@ -900,6 +983,29 @@ async def receber_missao(req: MissaoRequest):
     logger.info("🚀 INICIO DA MISSAO")
     logger.info("=============================================================")
     logger.info("[API-Arquiteto] [TRACE] api_id=%s", missao_id)
+    task_context = build_task_context(
+        mission_id=missao_id,
+        requested_by=req.requested_by,
+        owned_by=req.owned_by,
+        incoming_task_id=req.task_id,
+        incoming_parent_task_id=req.parent_task_id,
+        incoming_root_task_id=req.root_task_id,
+    )
+    task_record = build_task_record(
+        task_context=task_context,
+        title=f"Missão Arquiteto {missao_id}",
+        description=req.descricao,
+        status="in_progress",
+        priority="media",
+        current_role="executor",
+        acceptance_criteria=["resposta da missão registrada"],
+        evidence=[{"type": "log", "reference": f"missao:{missao_id}"}],
+        summary="Missão iniciada",
+        status_note="in_progress",
+        next_action="executar pipeline da missão",
+    )
+    _registrar_tarefa(task_record)
+    await _atualizar_disc_work(task_context, "in_progress")
     inicio_perf = time.perf_counter()
     classificacao = _classificar_intencao("", req.descricao, "")
     roteamento = _definir_roteamento_hibrido(classificacao, req.descricao)
@@ -948,8 +1054,9 @@ async def receber_missao(req: MissaoRequest):
                 "descricao": req.descricao,
                 "classificacao": asdict(classificacao),
                 "roteamento": asdict(roteamento),
+                "task_context": task_context,
             }
-            asyncio.create_task(_executar_missao_async(missao_id, req.descricao, classificacao, roteamento))
+            asyncio.create_task(_executar_missao_async(missao_id, req.descricao, classificacao, roteamento, task_context))
             logger.info("[API-Arquiteto] [DONE] api_id=%s pipeline=%s tempo_ms=%s status=%s", missao_id, pipeline, 0, "aceita_async")
             logger.info("=============================================================")
             logger.info("🏁 FIM DA MISSAO")
@@ -964,10 +1071,11 @@ async def receber_missao(req: MissaoRequest):
                     "status_url": f"/missoes/{missao_id}",
                     "classificacao": asdict(classificacao),
                     "roteamento": asdict(roteamento),
+                    "task_context": task_context,
                 },
             )
 
-        payload = await _processar_missao(missao_id, req.descricao, classificacao, roteamento, inicio_perf)
+        payload = await _processar_missao(missao_id, req.descricao, classificacao, roteamento, inicio_perf, task_context)
         payload["modo_execucao"] = "sync"
         logger.info(
             "[API-Arquiteto] [DONE] api_id=%s pipeline=%s tempo_ms=%s status=%s",
@@ -983,6 +1091,22 @@ async def receber_missao(req: MissaoRequest):
         return JSONResponse(payload)
     except Exception as e:
         logger.exception("[Arquiteto] ❌ Missão [%s] falhou: %s", missao_id, e)
+        task_record = build_task_record(
+            task_context=task_context,
+            title=f"Missão Arquiteto {missao_id}",
+            description=req.descricao,
+            status="failed",
+            priority="media",
+            current_role="executor",
+            acceptance_criteria=["registrar falha com contexto"],
+            evidence=[{"type": "log", "reference": f"missao:{missao_id}"}],
+            summary="Missão falhou",
+            status_note="failed",
+            blocker_reason=str(e),
+            next_action="reanalisar rota da missão",
+        )
+        _registrar_tarefa(task_record)
+        await _atualizar_disc_work(task_context, "blocked", blockers=[str(e)])
         logger.info("=============================================================")
         logger.info("🏁 FIM DA MISSAO")
         logger.info("=============================================================")
