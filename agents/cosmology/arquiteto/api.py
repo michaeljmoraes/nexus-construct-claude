@@ -65,6 +65,7 @@ disc_proposito: dict = {}
 _missao_seq: int = 0
 _missoes_async: dict[str, dict] = {}
 _tarefas_estado: dict[str, dict[str, Any]] = {}
+_ultima_execucao: dict[str, Any] = {}
 
 _DISC_PROPOSITO_PATH = Path(__file__).parent / "disc.yaml"
 _TAREFAS_PATH = Path(__file__).parent / "tarefas_log.json"
@@ -137,6 +138,11 @@ def _salvar_tarefas() -> None:
 def _registrar_tarefa(task: dict[str, Any]) -> None:
     _tarefas_estado[task["task_id"]] = task
     _salvar_tarefas()
+
+
+def _registrar_ultima_execucao(payload: dict[str, Any]) -> None:
+    global _ultima_execucao
+    _ultima_execucao = payload
 
 
 async def _atualizar_disc_work(task_context: dict[str, Any], status: str, blockers: list[str] | None = None) -> None:
@@ -553,6 +559,7 @@ class CriarAgenteRequest(BaseModel):
 class MissaoRequest(BaseModel):
     descricao: str
     modo_execucao: Literal["auto", "sync", "async"] = "auto"
+    executar_async: bool | None = None
     task_id: str | None = None
     parent_task_id: str | None = None
     root_task_id: str | None = None
@@ -669,6 +676,9 @@ async def _executar_checagem_observabilidade() -> dict:
 
 
 def _resolver_modo_execucao(req: MissaoRequest, classificacao: MissionClassification, roteamento: RoutingDecision) -> Literal["sync", "async"]:
+    # Compatibilidade com payload legado usado nos demais agentes.
+    if req.executar_async is not None:
+        return "async" if req.executar_async else "sync"
     if req.modo_execucao == "sync":
         return "sync"
     if req.modo_execucao == "async":
@@ -730,7 +740,7 @@ async def _processar_missao(
     _registrar_tarefa(task_record)
     await _atualizar_disc_work(task_context, "completed")
 
-    return {
+    payload = {
         "status": "sucesso",
         "missao_id": missao_id,
         "resposta": resultado.get("resposta", ""),
@@ -746,6 +756,8 @@ async def _processar_missao(
         "disco_proposito": disc_proposito,
         "task_context": task_context,
     }
+    _registrar_ultima_execucao(payload)
+    return payload
 
 
 async def _executar_missao_async(
@@ -806,6 +818,28 @@ async def health():
         "disco_proposito": disc_proposito.get("purpose", {}).get("current_focus", ""),
         "timestamp": datetime.now().isoformat(),
     }
+
+
+@app.get("/ultima-execucao")
+async def ultima_execucao():
+    if not _ultima_execucao:
+        raise HTTPException(status_code=404, detail="Nenhuma execução registrada.")
+
+    tarefas = list(_tarefas_estado.values())
+    counts: dict[str, int] = {}
+    for item in tarefas:
+        status = str(item.get("status", "unknown"))
+        counts[status] = counts.get(status, 0) + 1
+
+    return JSONResponse(
+        {
+            **_ultima_execucao,
+            "task_metrics": {
+                "total": len(tarefas),
+                "by_status": counts,
+            },
+        }
+    )
 
 
 @app.get("/disco-proposito")
