@@ -800,6 +800,15 @@ def _registrar_tarefa(task: dict[str, Any]) -> None:
     _salvar_tarefas()
 
 
+def _task_metrics() -> dict[str, Any]:
+    total = len(_tarefas_estado)
+    counts: dict[str, int] = {}
+    for item in _tarefas_estado.values():
+        status = str(item.get("status", "unknown"))
+        counts[status] = counts.get(status, 0) + 1
+    return {"total": total, "by_status": counts}
+
+
 def _child_task_ids(parent_context: dict[str, Any], destino: str) -> tuple[str, str, str]:
     """Derive child task IDs for delegated missions."""
     parent_task_id = parent_context.get("task_id") or parent_context.get("mission_id")
@@ -2706,7 +2715,21 @@ async def ultima_execucao():
 
     if not _ultima_execucao:
         raise HTTPException(status_code=404, detail="Nenhuma execução registrada.")
-    return JSONResponse(_ultima_execucao)
+    payload = {**_ultima_execucao, "task_metrics": _task_metrics()}
+    return JSONResponse(payload)
+
+
+@app.get("/tarefas")
+async def listar_tarefas(limit: int = 20):
+    """Lista tarefas recentes para auditoria operacional."""
+    limit = max(1, min(limit, 200))
+    tarefas = list(_tarefas_estado.values())
+    tarefas.sort(key=lambda item: item.get("updated_at", ""), reverse=True)
+    return JSONResponse({
+        "total": len(tarefas),
+        "task_metrics": _task_metrics(),
+        "items": tarefas[:limit],
+    })
 
 
 @app.get("/tarefas/{task_id}")

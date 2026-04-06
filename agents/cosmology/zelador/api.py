@@ -289,6 +289,15 @@ def _registrar_tarefa(task: dict[str, Any]) -> None:
     _salvar_tarefas()
 
 
+def _task_metrics() -> dict[str, Any]:
+    total = len(_tarefas_estado)
+    counts: dict[str, int] = {}
+    for item in _tarefas_estado.values():
+        status = str(item.get("status", "unknown"))
+        counts[status] = counts.get(status, 0) + 1
+    return {"total": total, "by_status": counts}
+
+
 async def _atualizar_disc_work(task_context: dict[str, Any], status: str, blockers: list[str] | None = None) -> None:
     global disco_operacional
     atualizado = apply_task_to_disc(
@@ -611,7 +620,8 @@ async def obter_ultima_execucao():
     """Retorna auditoria compacta da última execução."""
     if not ultima_execucao:
         raise HTTPException(status_code=404, detail="Nenhuma execução registrada.")
-    return JSONResponse(ultima_execucao)
+    payload = {**ultima_execucao, "task_metrics": _task_metrics()}
+    return JSONResponse(payload)
 
 
 @app.get("/missao/{missao_id}")
@@ -630,6 +640,21 @@ async def get_tarefa_detalhe(task_id: str):
     if not estado:
         raise HTTPException(status_code=404, detail=f"Tarefa {task_id} não encontrada.")
     return JSONResponse(estado)
+
+
+@app.get("/tarefas")
+async def listar_tarefas(limit: int = 20):
+    """Lista tarefas recentes para auditoria operacional."""
+    limit = max(1, min(limit, 200))
+    tarefas = list(_tarefas_estado.values())
+    tarefas.sort(key=lambda item: item.get("updated_at", ""), reverse=True)
+    return JSONResponse(
+        {
+            "total": len(tarefas),
+            "task_metrics": _task_metrics(),
+            "items": tarefas[:limit],
+        }
+    )
 
 
 async def _executar_missao(missao_id: str, req: MissaoRequest, task_context: dict[str, Any]) -> dict[str, Any]:

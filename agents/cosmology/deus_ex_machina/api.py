@@ -24,6 +24,7 @@ from fastapi.responses import JSONResponse
 from langfuse import Langfuse
 from pydantic import BaseModel
 from qdrant_client import QdrantClient
+from shared.disc import apply_task_to_disc, build_task_context, build_task_record
 
 project_root = Path(__file__).parent.parent.parent.parent
 load_dotenv(project_root / ".env")
@@ -79,10 +80,12 @@ disco_operacional: dict[str, Any] = {}
 playbook_local: dict[str, Any] = {}
 ultima_execucao: dict[str, Any] = {}
 missoes_estado: dict[str, dict[str, Any]] = {}
+_tarefas_estado: dict[str, dict[str, Any]] = {}
 _missao_lock = asyncio.Lock()
 
 DISC_PATH = Path(__file__).parent / "disc.yaml"
 PLAYBOOK_PATH = Path(__file__).parent / "playbook_local.yaml"
+TAREFAS_PATH = Path(__file__).parent / "tarefas_log.json"
 FORCE_COGNITIVE_MODE = os.getenv("NEXUS_FORCE_COGNITIVE_MISSIONS", "true").strip().lower() in {"1", "true", "yes", "on"}
 
 
@@ -92,6 +95,11 @@ class MissaoRequest(BaseModel):
     comando: str | list[str] | None = None
     cwd: str | None = None
     timeout_seconds: int = 30
+    task_id: str | None = None
+    parent_task_id: str | None = None
+    root_task_id: str | None = None
+    requested_by: str = "flynn"
+    owned_by: str = "dem"
 
 
 class PropositoRequest(BaseModel):
@@ -377,6 +385,61 @@ def _registrar_ultima_execucao(payload: dict[str, Any]) -> None:
     }
 
 
+def _carregar_tarefas() -> dict[str, dict[str, Any]]:
+    if not TAREFAS_PATH.exists():
+        return {}
+    try:
+        data = yaml.safe_load(TAREFAS_PATH.read_text(encoding="utf-8")) or {}
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
+def _salvar_tarefas() -> None:
+    try:
+        TAREFAS_PATH.write_text(yaml.safe_dump(_tarefas_estado, allow_unicode=True, sort_keys=False), encoding="utf-8")
+    except Exception as exc:
+        logger.warning("[DEM] Falha ao salvar tarefas: %s", exc)
+
+
+def _registrar_tarefa(task: dict[str, Any]) -> None:
+    _tarefas_estado[task["task_id"]] = task
+    _salvar_tarefas()
+
+
+async def _atualizar_disc_work(task_context: dict[str, Any], status: str, blockers: list[str] | None = None) -> None:
+    global disco_operacional
+    atualizado = apply_task_to_disc(
+        disco_operacional,
+        task_context=task_context,
+        role="executor",
+        status=status,
+        blockers=blockers,
+        next_checkpoint="mission_update",
+        default_report_to="flynn",
+        default_max_parallel_tasks=4,
+        default_escalation_targets=["flynn", "delphus"],
+    )
+    disco_operacional = atualizado
+    await asyncio.to_thread(
+        DISC_PATH.write_text,
+        yaml.safe_dump(disco_operacional, allow_unicode=True, sort_keys=False),
+        encoding="utf-8",
+    )
+
+
+def _task_metrics() -> dict[str, Any]:
+    total = len(_tarefas_estado)
+    counts: dict[str, int] = {}
+    for item in _tarefas_estado.values():
+        status = str(item.get("status", "unknown"))
+        counts[status] = counts.get(status, 0) + 1
+    return {
+        "total": total,
+        "by_status": counts,
+    }
+
+
 async def _registrar_estado_missao(missao_id: str, payload: dict[str, Any]) -> None:
     async with _missao_lock:
         missoes_estado[missao_id] = payload
@@ -406,7 +469,7 @@ async def _coletar_status_programas_runtime() -> dict[str, Any]:
     }
 
 
-async def _executar_missao(missao_id: str, req: MissaoRequest) -> dict[str, Any]:
+async def _executar_missao(missao_id: str, req: MissaoRequest, task_context: dict[str, Any]) -> dict[str, Any]:
     descricao = (req.descricao or "").strip()
     inicio = time.perf_counter()
     classificacao = _classificar_missao(descricao)
@@ -421,6 +484,7 @@ async def _executar_missao(missao_id: str, req: MissaoRequest) -> dict[str, Any]
         "pipeline": pipeline,
         "classificacao": classificacao,
         "workflow_candidates": workflow_candidates,
+        "task_context": task_context,
     }
 
     try:
@@ -468,6 +532,21 @@ async def _executar_missao(missao_id: str, req: MissaoRequest) -> dict[str, Any]
             "tokens_breakdown": _token_breakdown(tokens),
             "timestamp": datetime.now().isoformat(),
         }
+        task_record = build_task_record(
+            task_context=task_context,
+            title=f"Missão DEM {missao_id}",
+            description=descricao,
+            status="completed",
+            priority="media",
+            current_role="executor",
+            acceptance_criteria=["resultado da missão registrado"],
+            evidence=[{"type": "log", "reference": f"missao:{missao_id}"}],
+            summary="Missão concluída",
+            status_note="completed",
+            next_action="aguardar próxima missão",
+        )
+        _registrar_tarefa(task_record)
+        await _atualizar_disc_work(task_context, "completed")
         _registrar_ultima_execucao(payload)
         await _registrar_estado_missao(missao_id, payload)
         return payload
@@ -483,6 +562,22 @@ async def _executar_missao(missao_id: str, req: MissaoRequest) -> dict[str, Any]
             "tokens_breakdown": _token_breakdown(0),
             "timestamp": datetime.now().isoformat(),
         }
+        task_record = build_task_record(
+            task_context=task_context,
+            title=f"Missão DEM {missao_id}",
+            description=descricao,
+            status="blocked",
+            priority="media",
+            current_role="executor",
+            acceptance_criteria=["erro da missão registrado"],
+            evidence=[{"type": "log", "reference": f"missao:{missao_id}"}],
+            summary="Missão bloqueada por erro",
+            status_note="blocked",
+            blocker_reason=erro_msg,
+            next_action="reanalisar contexto e ação",
+        )
+        _registrar_tarefa(task_record)
+        await _atualizar_disc_work(task_context, "blocked", blockers=[erro_msg])
         _registrar_ultima_execucao(payload)
         await _registrar_estado_missao(missao_id, payload)
         return payload
@@ -490,7 +585,7 @@ async def _executar_missao(missao_id: str, req: MissaoRequest) -> dict[str, Any]
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    global dna, cpf_instance, qdrant_client, PROGRAMAS, disco_operacional, playbook_local
+    global dna, cpf_instance, qdrant_client, PROGRAMAS, disco_operacional, playbook_local, _tarefas_estado
 
     _log_moldura(
         "🤖 DEM inicializando",
@@ -520,6 +615,7 @@ async def lifespan(app: FastAPI):
             }
 
     disco_operacional = _carregar_yaml_com_autoheal(DISC_PATH, _default_disc())
+    _tarefas_estado = _carregar_tarefas()
     playbook_local = _carregar_yaml_com_autoheal(PLAYBOOK_PATH, _default_playbook())
 
     qdrant_host = os.getenv("QDRANT_HOST", "http://localhost:6333")
@@ -588,7 +684,8 @@ async def ver_disc():
 async def obter_ultima_execucao():
     if not ultima_execucao:
         raise HTTPException(status_code=404, detail="Nenhuma execução registrada.")
-    return JSONResponse(ultima_execucao)
+    payload = {**ultima_execucao, "task_metrics": _task_metrics()}
+    return JSONResponse(payload)
 
 
 @app.get("/missao/{missao_id}")
@@ -599,6 +696,26 @@ async def get_missao_detalhe(missao_id: str):
     return JSONResponse(estado)
 
 
+@app.get("/tarefas/{task_id}")
+async def get_tarefa_detalhe(task_id: str):
+    estado = _tarefas_estado.get(task_id)
+    if not estado:
+        raise HTTPException(status_code=404, detail=f"Tarefa {task_id} não encontrada.")
+    return JSONResponse(estado)
+
+
+@app.get("/tarefas")
+async def listar_tarefas(limit: int = 20):
+    limit = max(1, min(limit, 200))
+    tarefas = list(_tarefas_estado.values())
+    tarefas.sort(key=lambda item: item.get("updated_at", ""), reverse=True)
+    return JSONResponse({
+        "total": len(tarefas),
+        "task_metrics": _task_metrics(),
+        "items": tarefas[:limit],
+    })
+
+
 @app.post("/missao")
 async def missao(req: MissaoRequest, background_tasks: BackgroundTasks):
     descricao = (req.descricao or "").strip()
@@ -606,6 +723,29 @@ async def missao(req: MissaoRequest, background_tasks: BackgroundTasks):
         return JSONResponse({"status": "erro", "motivo": "missao_invalida"}, status_code=400)
 
     missao_id = f"DM-{uuid4().hex[:8].upper()}"
+    task_context = build_task_context(
+        mission_id=missao_id,
+        requested_by=req.requested_by,
+        owned_by=req.owned_by,
+        incoming_task_id=req.task_id,
+        incoming_parent_task_id=req.parent_task_id,
+        incoming_root_task_id=req.root_task_id,
+    )
+    task_record = build_task_record(
+        task_context=task_context,
+        title=f"Missão DEM {missao_id}",
+        description=descricao,
+        status="in_progress",
+        priority="media",
+        current_role="executor",
+        acceptance_criteria=["resultado da missão registrado"],
+        evidence=[{"type": "log", "reference": f"missao:{missao_id}"}],
+        summary="Missão iniciada",
+        status_note="in_progress",
+        next_action="executar pipeline de governança",
+    )
+    _registrar_tarefa(task_record)
+    await _atualizar_disc_work(task_context, "in_progress")
     classificacao = _classificar_missao(descricao)
     pipeline = "fast-path" if classificacao["mission_class"] == "deterministica" else "governanca-cpf"
 
@@ -614,8 +754,10 @@ async def missao(req: MissaoRequest, background_tasks: BackgroundTasks):
     logger.info("=============================================================")
     logger.info("[API-DEM] [TRACE] api_id=%s", missao_id)
     logger.info(
-        "[API-DEM] [REQ] api_id=%s classe=%s pipeline=%s prioridade=%s missao=\"%s\"",
+        "[API-DEM] [REQ] api_id=%s task_id=%s parent_task_id=%s classe=%s pipeline=%s prioridade=%s missao=\"%s\"",
         missao_id,
+        task_context.get("task_id", "-"),
+        task_context.get("parent_task_id", "-"),
         classificacao["mission_class"],
         pipeline,
         "n/a",
@@ -627,7 +769,7 @@ async def missao(req: MissaoRequest, background_tasks: BackgroundTasks):
     logger.info("[MISSION.TEXT] MISSAO_INTEGRAL_END")
 
     if req.executar_async:
-        background_tasks.add_task(_executar_missao, missao_id, req)
+        background_tasks.add_task(_executar_missao, missao_id, req, task_context)
         await _registrar_estado_missao(
             missao_id,
             {
@@ -636,9 +778,19 @@ async def missao(req: MissaoRequest, background_tasks: BackgroundTasks):
                 "status": "enfileirada",
                 "modo": "async",
                 "timestamp": datetime.now().isoformat(),
+                "task_context": task_context,
             },
         )
-        logger.info("[API-DEM] [DONE] api_id=%s pipeline=%s tempo_ms=%s tokens=%s status=%s", missao_id, pipeline, 0, 0, "enfileirada")
+        logger.info(
+            "[API-DEM] [DONE] api_id=%s task_id=%s parent_task_id=%s pipeline=%s tempo_ms=%s tokens=%s status=%s",
+            missao_id,
+            task_context.get("task_id", "-"),
+            task_context.get("parent_task_id", "-"),
+            pipeline,
+            0,
+            0,
+            "enfileirada",
+        )
         logger.info("=============================================================")
         logger.info("🏁 FIM DA MISSAO")
         logger.info("=============================================================")
@@ -649,14 +801,17 @@ async def missao(req: MissaoRequest, background_tasks: BackgroundTasks):
                 "modo": "async",
                 "missao_id": missao_id,
                 "consulta": f"/missao/{missao_id}",
+                "task_context": task_context,
             },
             status_code=202,
         )
 
-    payload = await _executar_missao(missao_id, req)
+    payload = await _executar_missao(missao_id, req, task_context)
     logger.info(
-        "[API-DEM] [DONE] api_id=%s pipeline=%s tempo_ms=%s tokens=%s status=%s",
+        "[API-DEM] [DONE] api_id=%s task_id=%s parent_task_id=%s pipeline=%s tempo_ms=%s tokens=%s status=%s",
         missao_id,
+        task_context.get("task_id", "-"),
+        task_context.get("parent_task_id", "-"),
         payload.get("pipeline", pipeline),
         payload.get("tempo_total_ms", 0),
         (payload.get("tokens_breakdown", {}) or {}).get("total_tokens", 0),

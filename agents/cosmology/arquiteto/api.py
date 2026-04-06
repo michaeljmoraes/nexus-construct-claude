@@ -1142,6 +1142,25 @@ async def status_tarefa(task_id: str):
     return JSONResponse(payload)
 
 
+@app.get("/tarefas")
+async def listar_tarefas(limit: int = 20):
+    """Lista tarefas recentes para auditoria operacional."""
+    limit = max(1, min(limit, 200))
+    tarefas = list(_tarefas_estado.values())
+    tarefas.sort(key=lambda item: item.get("updated_at", ""), reverse=True)
+    counts: dict[str, int] = {}
+    for item in tarefas:
+        status = str(item.get("status", "unknown"))
+        counts[status] = counts.get(status, 0) + 1
+    return JSONResponse(
+        {
+            "total": len(tarefas),
+            "task_metrics": {"total": len(tarefas), "by_status": counts},
+            "items": tarefas[:limit],
+        }
+    )
+
+
 @app.get("/dna")
 async def retornar_dna():
     return dna
