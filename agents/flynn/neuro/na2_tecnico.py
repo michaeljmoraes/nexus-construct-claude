@@ -9,7 +9,7 @@ import re
 from openai import AsyncOpenAI
 from na_bus import na_log, na_start, na_done
 
-logger = logging.getLogger(__name__)
+logger = logging.getLogger("flynn.na2_tecnico")
 
 
 def _extrair_operacao_matematica(texto: str) -> tuple[float, str, float] | None:
@@ -76,7 +76,7 @@ async def process(state: dict, llm_client: AsyncOpenAI) -> dict:
             state["na2_output"] = output
             state["na_ativos"] = state.get("na_ativos", []) + ["na2"]
             na_log("na2", output)
-            logger.info(f"[NA2] Fast-mode determinístico: {output}")
+            logger.debug(f"[NA2] Fast-mode determinístico: {output}")
             return state
 
         model_name = "na-fast"
@@ -96,7 +96,7 @@ async def process(state: dict, llm_client: AsyncOpenAI) -> dict:
         state["na2_output"] = output
         state["na_ativos"] = state.get("na_ativos", []) + ["na2"]
         na_log("na2", output)
-        logger.info(f"[NA2] Processado: {output}")
+        logger.debug(f"[NA2] Processado: {output}")
 
     except Exception as e:
         logger.warning(f"[NA2] Erro: {e}")

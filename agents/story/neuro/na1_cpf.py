@@ -1,12 +1,11 @@
 """
 NA1 - CPF/Executivo (Córtex Pré-Frontal)
-Modelo: claude-haiku via LiteLLM. O único componente com custo variável.
-Orquestra todos os outros NAs e gera a resposta final coesa.
+Modelo: mistral:7b. Orquestra todos os outros NAs e gera a resposta final coesa.
 """
 import logging
 from openai import AsyncOpenAI
 
-logger = logging.getLogger(__name__)
+logger = logging.getLogger("story.na1_cpf")
 
 SYSTEM_PROMPT = """Você é Story — uma criadora de conteúdo estratégica de uma civilização de agentes IA.
 
@@ -69,7 +68,7 @@ async def integrate(state: dict, llm_client: AsyncOpenAI, dna: dict) -> dict:
 
     try:
         response = await llm_client.chat.completions.create(
-            model=dna.get("cpf_modelo_inicial", "claude-haiku"),
+            model=dna.get("cpf_modelo_inicial", "mistral:7b"),
             messages=[
                 {"role": "system", "content": SYSTEM_PROMPT},
                 {"role": "user", "content": contexto},
@@ -88,7 +87,7 @@ async def integrate(state: dict, llm_client: AsyncOpenAI, dna: dict) -> dict:
         state["resposta"] = resposta_final
         state["tokens_cpf"] = tokens_usados
         state["na_ativos"] = state.get("na_ativos", []) + ["na1"]
-        logger.info(f"[NA1] Resposta gerada ({tokens_usados} tokens): {resposta_final}")
+        logger.debug(f"[NA1] Resposta gerada ({tokens_usados} tokens): {resposta_final[:120]}...")
 
     except Exception as e:
         logger.error(f"[NA1] Erro crítico no CPF: {e}")

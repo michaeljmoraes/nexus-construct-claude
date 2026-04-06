@@ -8,7 +8,7 @@ import os
 from openai import AsyncOpenAI
 from na_bus import na_log, na_start, na_done
 
-logger = logging.getLogger(__name__)
+logger = logging.getLogger("flynn.na3_intuitivo")
 
 SYSTEM_PROMPT = """Você é o NA3-Intuitivo de Story — o detector de padrões invisíveis.
 DNA de Story: Steve Jobs (narrativa) + Gary Vee (timing) + Dan Harmon (estrutura caótica).
@@ -48,7 +48,7 @@ async def process(state: dict, llm_client: AsyncOpenAI) -> dict:
         state["na3_output"] = output
         state["na_ativos"] = state.get("na_ativos", []) + ["na3"]
         na_log("na3", output)
-        logger.info(f"[NA3] Insight: {output}")
+        logger.debug(f"[NA3] Insight: {output}")
 
     except Exception as e:
         logger.warning(f"[NA3] Erro: {e}")

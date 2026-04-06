@@ -1,6 +1,6 @@
 """
 NA3 - Intuitivo de AgenteTeste02.
-Modelo: mistral-local via LiteLLM. $0. Insight criativo e lateral.
+Modelo: mistral:7b via Ollama. Insight criativo e lateral.
 """
 import logging
 from openai import AsyncOpenAI
@@ -9,7 +9,7 @@ logger = logging.getLogger(__name__)
 
 SYSTEM_PROMPT = """Você é o NA3-Intuitivo de AgenteTeste02 no Nexus Construct.
 Sua função: gerar insight criativo, lateral e não-óbvio sobre a missão.
-Contexto do agente: ** Confirmar criação de material e validar status do container
+Contexto do agente: Verificar integridade dos dados biológicos.
 Seja criativo mas sucinto. 2-3 frases máximo."""
 
 
@@ -22,7 +22,7 @@ async def process(state: dict, llm_client: AsyncOpenAI) -> dict:
 
     try:
         response = await llm_client.chat.completions.create(
-            model="mistral-local",
+            model="mistral:7b",
             messages=[
                 {"role": "system", "content": SYSTEM_PROMPT},
                 {"role": "user", "content": f"Missão: {missao}"},

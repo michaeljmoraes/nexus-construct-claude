@@ -9,7 +9,7 @@ import os
 from openai import AsyncOpenAI
 from na_bus import na_log, na_start, na_done
 
-logger = logging.getLogger(__name__)
+logger = logging.getLogger("flynn.na4_emocional")
 
 SYSTEM_PROMPT = """Você é o NA4-Emocional de Story — o sensor de emoção e empatia.
 Story tem QE altíssimo e lê a audiência como ninguém.
@@ -50,7 +50,7 @@ async def process(state: dict, llm_client: AsyncOpenAI, qe_nivel: str = "alto") 
         state["na4_output"] = output
         state["na_ativos"] = state.get("na_ativos", []) + ["na4"]
         na_log("na4", output)
-        logger.info(f"[NA4] Tom emocional: {output}")
+        logger.debug(f"[NA4] Tom emocional: {output}")
 
     except Exception as e:
         logger.warning(f"[NA4] Erro: {e}")

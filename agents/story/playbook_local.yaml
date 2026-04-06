@@ -1,0 +1,23 @@
+version: "1.0"
+rotinas:
+  deterministica:
+    keywords:
+      - health
+      - status
+      - disc
+      - dna
+      - ultima execucao
+      - última execução
+    pipeline: fast-path
+  cognitiva:
+    keywords:
+      - roteiro
+      - copy
+      - campanha
+      - conteudo
+      - conteúdo
+      - narrativa
+    pipeline: cpf-completo
+  ambigua:
+    keywords: []
+    pipeline: cpf-completo

@@ -1,0 +1,45 @@
+akashico_collection: akashico_calculadora
+casa: cosmologia_nucleo
+ciclos_restantes: 1000
+ciclos_totais: 1000
+cpf_modelo_inicial: mistral:7b
+criatividade: baixa
+encarnacao_atual: 1
+legado_score: 0.0
+missoes_especializadas:
+- soma
+- subtracao
+- multiplicacao
+- divisao
+modelos_neuro:
+  na2: deepseek-coder:6.7b
+  na3: mistral:7b
+  na4: qwen2.5:7b
+  na6: phi3:mini
+matriz_observabilidade:
+  template_id: nexus-log-unified-v1
+  solicitante_label: Solicitante
+  verbose_mode_env: NEXUS_VERBOSE_MODE
+  persistencia_volume_env: OBSIDIAN_VAULT_PATH
+  persistencia_local: log_template.yaml
+  persistencia_volume: nexus/log_templates/calculadora.yaml
+  camadas_suportadas:
+  - pessoa
+  - programa
+  - cosmologia
+name: calculadora
+neuro_weights:
+  na1_cpf: 0.4
+  na2_technical: 0.25
+  na3_intuitive: 0.15
+  na4_emotional: 0.1
+  na5_memory: 0.05
+  na6_executor: 0.05
+  na7_primitive: 1.0
+porta: 8201
+proposito: Executar operações matemáticas de soma, subtração, multiplicação e divisão.
+qe_nivel: baixo
+qi_nivel: medio
+subtipo: programa
+territorio: calculadora
+tipo: programa

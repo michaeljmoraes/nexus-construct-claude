@@ -1,0 +1,88 @@
+schema_version: "1.0"
+template_id: "nexus-log-unified-v1"
+agente: "calculadora"
+camada: "program"
+solicitante_label: "Solicitante"
+verbose_mode:
+  enabled_by_default: false
+  env_var: "NEXUS_VERBOSE_MODE"
+  description: "Exibe buffers integrais de entrada e saída de cada neurônio quando ativo."
+startup:
+  title: "Bloco de Inicialização de Consciência"
+  text: |
+    ============================================================
+    🟦 NEXUS AGENT INICIALIZANDO: [AGENT_NAME]
+    ============================================================
+    [system.init] 🛠️ Versão da Civilização: [CIV_VERSION]
+    [system.init] ⏳ Sincronizando com a vontade de [Solicitante]...
+    [system.init] ✓ DNA Lab: Calibrado ([AGENT_HOUSE] | Perfil: [AGENT_PROFILE])
+    [system.init] ✓ Disco: Mapeado (agents/[AGENT_ID]/dna.yaml)
+    [system.init] ✓ Qdrant: Conectado (Porta: 6333 | Latência: [X]ms)
+    [system.init] ✓ Redis: Cache ativo (Porta: 6379 | Namespace: [AGENT_ID])
+    [system.init] ✓ CPF: Modelo [CPF_MODEL_LEVEL] ativo via Gateway
+    [system.init] ✓ Ciclos Tron: [VALOR]/[TOTAL] carregados
+    ============================================================
+    🎯 PROPÓSITO / MISSÃO CORE:
+    "[O propósito fundamental extraído do dna.yaml é exibido aqui na íntegra,
+    preservando toda a profundidade definida pelo Arquiteto]"
+    ============================================================
+    🟦 AGENTE ATIVO E VIGILANTE
+    ============================================================
+missao:
+  etapa_a_recepcao: |
+    [📩] Missão Recebida [ID: [ID]]
+    [agente.api] ➜ Fonte: [[Solicitante] | Motor de Demanda | SOURCE_AGENT_ID]
+    [agente.api] ➜ Comando de [Solicitante] (INTEGRAL):
+    "[MISSAO_INTEGRAL]"
+    [agente.api] ➜ Contexto Akáshico: [N] fragmentos recuperados do Qdrant.
+  etapa_b_pipeline_verbose: |
+    -----------------------------------------------------------------------------------------------------
+    📚 ----------------------------- DUMP VERBOSO DA EXECUCAO (POS-PIPELINE) ------------------------------
+    -----------------------------------------------------------------------------------------------------
+
+    🧠 [NA1-Integrador] ➜ ANALISANDO ESTRATÉGIA
+      💬 PROMPT ENVIADO (INTEGRAL): "[NA1_INPUT_PROMPT]"
+      📦 OUTPUT RECEBIDO (INTEGRAL): "[NA1_OUTPUT]"
+
+    ⚙️ [NA2-Tecnico] ➜ PROCESSANDO CONHECIMENTO
+      💬 PROMPT ENVIADO (INTEGRAL): "[NA2_INPUT_PROMPT]"
+      📦 OUTPUT RECEBIDO (INTEGRAL): "[NA2_OUTPUT]"
+
+    🔮 [NA3-Intuitivo] ➜ BUSCANDO PADRÕES NO EGREGOR
+      💬 PROMPT ENVIADO (INTEGRAL): "[NA3_INPUT_PROMPT]"
+      📦 OUTPUT RECEBIDO (INTEGRAL): "[NA3_OUTPUT]"
+
+    ❤️ [NA4-Emocional] ➜ AJUSTANDO RESSONÂNCIA (QE)
+      💬 PROMPT ENVIADO (INTEGRAL): "[NA4_INPUT_PROMPT]"
+      📦 OUTPUT RECEBIDO (INTEGRAL): "[NA4_OUTPUT]"
+
+    📚 [NA5-Memoria] ➜ ATUALIZANDO REGISTRO AKÁSHICO
+      📂 FRAGMENTOS ADICIONADOS: "[NA5_PERSIST_DATA]"
+
+    🛠️ [NA6-Executor] ➜ PREPARANDO AÇÃO FINAL
+      💬 PROMPT ENVIADO (INTEGRAL): "[NA6_INPUT_PROMPT]"
+      📦 OUTPUT RECEBIDO (INTEGRAL): "[NA6_OUTPUT]"
+
+    -----------------------------------------------------------------------------------------------------
+    🧾 ------------------------------------ FIM DO DUMP VERBOSO ------------------------------------
+    -----------------------------------------------------------------------------------------------------
+  etapa_c_fechamento: |
+    [CPF-Calculadora] 📡 Consolidando outputs sinápticos...
+    [CPF-Calculadora] ✅ Resposta Final (INTEGRAL):
+    "[RESPOSTA_FINAL]"
+
+    [✅] Missão [ID] concluída com sucesso para [Solicitante].
+    [system.stat] ⏳ Tempo total: [X]ms | Estabilidade: Saudável
+    [system.stat] 🪙 Tokens: [IN] + [OUT] = [TOKENS_TOTAL]
+    [system.stat] 🔋 Ciclos Tron: [START] ➜ [END] (Custo: [X])
+    [system.stat] ⭐ Legado Score: +[X.XX] (Acumulado: [X.XX])
+    ------------------------------------------------------------
+eventos_especiais:
+  - "[🕶️] Smith detectado: Tentativa de fragmentação em [AGENT_ID]."
+  - "[⚖️] Árbitro: Iniciando torneio de upgrade para o CPF nível [X]."
+  - "[TheCurator] 🔴 Erro Fértil registrado: Falha de alto risco integrada ao Egregor."
+  - "[⏰] Sincronização Reversa: [Encarnação] -> [Mestre] concluída."
+recomendacoes_engenharia:
+  - "Rich Library para refletir cores das casas nas bordas e ícones do log."
+  - "Async logging para evitar latência em blocos integrais no modo verboso."
+  - "Fail-fast visual: checklist de startup com alerta imediato ao Zelador (porta 9002)."

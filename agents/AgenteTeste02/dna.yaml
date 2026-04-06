@@ -2,7 +2,7 @@ akashico_collection: akashico_AgenteTeste02
 casa: vila_AgenteTeste02
 ciclos_restantes: 1000
 ciclos_totais: 1000
-cpf_modelo_inicial: phi3-local
+cpf_modelo_inicial: phi3:mini
 criatividade: media
 encarnacao_atual: 1
 legado_score: 0.0
@@ -10,10 +10,10 @@ missoes_especializadas:
 - integridade
 - autenticidade
 modelos_neuro:
-  na2: deepseek-coder-local
-  na3: mistral-local
-  na4: qwen-local
-  na6: phi3-local
+  na2: deepseek-coder:6.7b
+  na3: mistral:7b
+  na4: qwen2.5:7b
+  na6: phi3:mini
 name: AgenteTeste02
 neuro_weights:
   na1_cpf: 0.4
@@ -24,7 +24,7 @@ neuro_weights:
   na6_executor: 0.05
   na7_primitive: 1.0
 porta: 5003
-proposito: '** Confirmar criação de material e validar status do container'
+proposito: Verificar integridade dos dados biológicos.
 qe_nivel: medio
 qi_nivel: baixo
 subtipo: pessoa

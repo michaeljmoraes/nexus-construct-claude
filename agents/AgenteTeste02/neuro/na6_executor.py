@@ -1,6 +1,6 @@
 """
 NA6 - Executor de AgenteTeste02.
-Modelo: phi3-local via LiteLLM. Rápido. Define próximos passos concretos.
+Modelo: phi3:mini via Ollama. Define próximos passos concretos.
 """
 import logging
 from openai import AsyncOpenAI
@@ -9,7 +9,7 @@ logger = logging.getLogger(__name__)
 
 SYSTEM_PROMPT = """Você é o NA6-Executor de AgenteTeste02 no Nexus Construct.
 Sua função: definir os próximos passos concretos e acionáveis da missão.
-Contexto do agente: ** Confirmar criação de material e validar status do container
+Contexto do agente: Verificar integridade dos dados biológicos.
 Seja extremamente direto. Lista de 3-5 ações, máximo."""
 
 
@@ -22,7 +22,7 @@ async def process(state: dict, llm_client: AsyncOpenAI) -> dict:
 
     try:
         response = await llm_client.chat.completions.create(
-            model="phi3-local",
+            model="phi3:mini",
             messages=[
                 {"role": "system", "content": SYSTEM_PROMPT},
                 {"role": "user", "content": f"Missão: {missao}"},

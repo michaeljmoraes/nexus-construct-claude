@@ -2,7 +2,7 @@ akashico_collection: akashico_researcher
 casa: vila_researcher
 ciclos_restantes: 800
 ciclos_totais: 800
-cpf_modelo_inicial: mistral-local
+cpf_modelo_inicial: mistral:7b
 criatividade: alta
 encarnacao_atual: 1
 legado_score: 0.0
@@ -11,10 +11,10 @@ missoes_especializadas:
 - sintese_conhecimento
 - analise_critica
 modelos_neuro:
-  na2: deepseek-coder-local
-  na3: mistral-local
-  na4: qwen-local
-  na6: phi3-local
+  na2: deepseek-coder:6.7b
+  na3: mistral:7b
+  na4: qwen2.5:7b
+  na6: phi3:mini
 name: researcher
 neuro_weights:
   na1_cpf: 0.4

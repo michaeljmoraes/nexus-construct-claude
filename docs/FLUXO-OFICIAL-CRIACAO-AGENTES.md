@@ -108,6 +108,29 @@ Se o Zelador reprovar o deploy:
 
 ---
 
+## 6.1) Checklist operacional formal — Agente Pessoa
+
+- [ ] Disco de propósito persistente disponível no startup (`disc.yaml`).
+- [ ] Auto-heal do disco ativo quando YAML estiver inválido.
+- [ ] Playbook operacional local carregado (`playbook_local.yaml`).
+- [ ] Logs de startup e fechamento com moldura visual e etapas explícitas.
+- [ ] `POST /missao` com classificação prévia em `deterministica`, `cognitiva` ou `ambigua`.
+- [ ] Fast-path aplicado para pedidos simples.
+- [ ] Retorno de execução real no próprio `POST /missao` para missão objetiva.
+- [ ] Telemetria mínima no retorno: `tempo_total_ms`, `tokens_info`, `tokens_breakdown`, `classificacao`, `workflow_candidates`.
+- [ ] Auditoria da última execução disponível em `GET /ultima-execucao`.
+
+## 6.2) Checklist operacional formal — Agente Programa (itens pertinentes)
+
+- [ ] Disco canônico persistido na origem e no Vault (`disc.yaml` + path canônico em `infra/obsidian`).
+- [ ] Continuidade operacional ativa no middleware de runtime.
+- [ ] Logs compactos e objetivos por camada do programa.
+- [ ] Endpoints de saúde e métricas operacionais disponíveis (`/health`, `/metricas`).
+- [ ] Contrato de propósito acessível em `GET /disc` para auditoria e governança.
+- [ ] Política de execução sem efeitos colaterais ocultos e sem operações financeiras.
+
+---
+
 ## 7) Observação final
 
 Para fins de governança, o Oráculo continua sendo o guardião do propósito. O Flynn apenas inicia a demanda; quem carrega a validação formal até a criação é o responsável do domínio.

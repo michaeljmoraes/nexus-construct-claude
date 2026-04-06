@@ -1,11 +1,11 @@
 """
 NA3 - Intuitivo de researcher.
-Modelo: mistral-local via LiteLLM. $0. Insight criativo e lateral.
+Modelo: mistral:7b via Ollama. Insight criativo e lateral.
 """
 import logging
 from openai import AsyncOpenAI
 
-logger = logging.getLogger(__name__)
+logger = logging.getLogger("researcher.na3_intuitivo")
 
 SYSTEM_PROMPT = """Você é o NA3-Intuitivo de researcher no Nexus Construct.
 Sua função: gerar insight criativo, lateral e não-óbvio sobre a missão.
@@ -22,7 +22,7 @@ async def process(state: dict, llm_client: AsyncOpenAI) -> dict:
 
     try:
         response = await llm_client.chat.completions.create(
-            model="mistral-local",
+            model="mistral:7b",
             messages=[
                 {"role": "system", "content": SYSTEM_PROMPT},
                 {"role": "user", "content": f"Missão: {missao}"},
@@ -33,7 +33,7 @@ async def process(state: dict, llm_client: AsyncOpenAI) -> dict:
         output = response.choices[0].message.content.strip()
         state["na3_output"] = output
         state["na_ativos"] = state.get("na_ativos", []) + ["na3"]
-        logger.info(f"[NA3] Processado: {output}")
+        logger.debug(f"[NA3] Processado: {output[:120]}...")
     except Exception as e:
         logger.warning(f"[NA3] Erro: {e}")
         state["na3_output"] = ""

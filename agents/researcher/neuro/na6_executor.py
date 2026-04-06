@@ -1,11 +1,11 @@
 """
 NA6 - Executor de researcher.
-Modelo: phi3-local via LiteLLM. Rápido. Define próximos passos concretos.
+Modelo: phi3:mini via Ollama. Define próximos passos concretos.
 """
 import logging
 from openai import AsyncOpenAI
 
-logger = logging.getLogger(__name__)
+logger = logging.getLogger("researcher.na6_executor")
 
 SYSTEM_PROMPT = """Você é o NA6-Executor de researcher no Nexus Construct.
 Sua função: definir os próximos passos concretos e acionáveis da missão.
@@ -22,7 +22,7 @@ async def process(state: dict, llm_client: AsyncOpenAI) -> dict:
 
     try:
         response = await llm_client.chat.completions.create(
-            model="phi3-local",
+            model="phi3:mini",
             messages=[
                 {"role": "system", "content": SYSTEM_PROMPT},
                 {"role": "user", "content": f"Missão: {missao}"},
@@ -33,7 +33,7 @@ async def process(state: dict, llm_client: AsyncOpenAI) -> dict:
         output = response.choices[0].message.content.strip()
         state["na6_output"] = output
         state["na_ativos"] = state.get("na_ativos", []) + ["na6"]
-        logger.info(f"[NA6] Processado: {output}")
+        logger.debug(f"[NA6] Processado: {output[:120]}...")
     except Exception as e:
         logger.warning(f"[NA6] Erro: {e}")
         state["na6_output"] = ""

@@ -1,6 +1,6 @@
 """
 NA2 - Técnico de AgenteTeste02.
-Modelo: deepseek-coder-local via LiteLLM. $0. Analisa aspectos técnicos.
+Modelo: deepseek-coder:6.7b via Ollama. Analisa aspectos técnicos.
 """
 import logging
 from openai import AsyncOpenAI
@@ -9,7 +9,7 @@ logger = logging.getLogger(__name__)
 
 SYSTEM_PROMPT = """Você é o NA2-Técnico de AgenteTeste02 no Nexus Construct.
 Sua função: analisar os aspectos técnicos e estruturais da missão recebida.
-Contexto do agente: ** Confirmar criação de material e validar status do container
+Contexto do agente: Verificar integridade dos dados biológicos.
 Seja direto. Retorne análise em 2-3 frases máximo."""
 
 
@@ -26,7 +26,7 @@ async def process(state: dict, llm_client: AsyncOpenAI) -> dict:
 
     try:
         response = await llm_client.chat.completions.create(
-            model="deepseek-coder-local",
+            model="deepseek-coder:6.7b",
             messages=[
                 {"role": "system", "content": SYSTEM_PROMPT},
                 {"role": "user", "content": f"Missão: {missao}{contexto_memoria}"},

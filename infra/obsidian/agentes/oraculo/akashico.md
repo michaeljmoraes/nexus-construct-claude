@@ -38,7 +38,7 @@
 - Classe canônica: `nexus.agent_class=person`
 - Container canônico onboarding: `person-agenteteste*`
 
-**Evidência:** Criação do `AgenteTeste13` via Flynn com container `person-agenteteste13`, `docker inspect` confirmando `com.docker.compose.project=nexus-onboarding` e `/health` 200.
+
 
 **NAs ativos:** `na5, na2, na3, na4, na6, na1` · **Legado:** `+0.060`
 

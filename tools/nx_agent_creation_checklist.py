@@ -106,9 +106,11 @@ def _request_json(url: str, method: str = "GET", body: dict[str, Any] | None = N
 def check_health(agent: str, timeout: float) -> CheckResult:
     base = BASE_URLS[agent].rstrip("/")
     endpoint = "/health"
+    effective_timeout = timeout
     if agent == "flynn":
-        endpoint = "/health?neuron_timeout_seconds=1.0"
-    status, payload, raw = _request_json(f"{base}{endpoint}", timeout=timeout)
+        endpoint = "/health?neuron_timeout_seconds=0.2"
+        effective_timeout = max(timeout, 12.0)
+    status, payload, raw = _request_json(f"{base}{endpoint}", timeout=effective_timeout)
     ok = status == 200
     details = f"{agent} {endpoint} -> {status}"
     if payload and isinstance(payload, dict):

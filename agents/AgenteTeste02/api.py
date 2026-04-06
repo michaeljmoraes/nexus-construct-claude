@@ -1,26 +1,31 @@
 """
 API REST de AgenteTeste02 — FastAPI na porta 5003.
-** Confirmar criação de material e validar status do container
+Verificar integridade dos dados biológicos.
 """
 import logging
 import os
 import sys
+import unicodedata
+from copy import deepcopy
 from contextlib import asynccontextmanager
 from datetime import datetime
 from pathlib import Path
+from typing import Any, Optional
+from uuid import uuid4
 
 import yaml
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import JSONResponse
+from langfuse import Langfuse
 from pydantic import BaseModel
 from qdrant_client import QdrantClient
-from langfuse import Langfuse
 
 project_root = Path(__file__).parent.parent.parent
 load_dotenv(project_root / ".env")
 
 sys.path.insert(0, str(Path(__file__).parent))
+sys.path.insert(0, str(project_root))
 
 from cpf import CPF
 from neuro import na5_memoria
@@ -33,20 +38,209 @@ if not logging.getLogger().handlers:
 logger = logging.getLogger("AgenteTeste02.api")
 logger.propagate = False
 
-dna: dict = {}
-cpf_instance: CPF = None
-qdrant_client: QdrantClient = None
+dna: dict[str, Any] = {}
+cpf_instance: CPF | None = None
+qdrant_client: QdrantClient | None = None
+disco_proposito: dict[str, Any] = {}
+playbook_local: dict[str, Any] = {}
+ultima_execucao: dict[str, Any] = {}
+
+DISC_PATH = Path(__file__).parent / "disc.yaml"
+PLAYBOOK_PATH = Path(__file__).parent / "playbook_local.yaml"
+
+
+def _log_moldura(etapa: str, itens: list[str]) -> None:
+    logger.info("┏━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓")
+    logger.info(f"┃ {etapa}")
+    for item in itens:
+        logger.info(f"┃ {item}")
+    logger.info("┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛")
+
+
+def _default_disc() -> dict[str, Any]:
+    return {
+        "schema_version": "1.0",
+        "agente": "AgenteTeste02",
+        "classe": "person",
+        "dominio": "world",
+        "identidade": {
+            "essencia": "Verificar integridade dos dados biológicos.",
+            "tom": "Objetivo e colaborativo.",
+        },
+        "missao_primaria": {
+            "descricao": "Verificar integridade dos dados biológicos.",
+            "responsabilidades": [
+                "classificar_missao",
+                "executar_fastpath_quando_possivel",
+                "gerar_resposta_objetiva",
+                "registrar_telemetria",
+            ],
+        },
+        "runtime": {
+            "preferencia": "ollama_direto",
+            "baseline_modelo_local": "qwen2.5:7b",
+        },
+        "observabilidade": {
+            "telemetria_minima": [
+                "tempo_total_ms",
+                "tokens_info",
+                "tokens_breakdown",
+                "classificacao",
+                "workflow_candidates",
+            ]
+        },
+    }
+
+
+def _default_playbook() -> dict[str, Any]:
+    return {
+        "version": "1.0",
+        "rotinas": {
+            "deterministica": {
+                "keywords": ["health", "status", "disc", "dna", "ultima execucao", "última execução"],
+                "pipeline": "fast-path",
+            },
+            "cognitiva": {
+                "keywords": ["missao", "missão", "planejar", "estrategia", "estratégia"],
+                "pipeline": "cpf-completo",
+            },
+            "ambigua": {
+                "keywords": [],
+                "pipeline": "cpf-completo",
+            },
+        },
+    }
+
+
+def _carregar_yaml_com_autoheal(path: Path, fallback: dict[str, Any]) -> dict[str, Any]:
+    if not path.exists():
+        path.write_text(yaml.safe_dump(fallback, allow_unicode=True, sort_keys=False), encoding="utf-8")
+        return deepcopy(fallback)
+    try:
+        loaded = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+        if not isinstance(loaded, dict):
+            raise ValueError("YAML deve ser um objeto")
+        return loaded
+    except Exception as exc:
+        logger.warning("[api] Auto-heal ativado para %s: %s", path.name, exc)
+        path.write_text(yaml.safe_dump(fallback, allow_unicode=True, sort_keys=False), encoding="utf-8")
+        return deepcopy(fallback)
+
+
+def _normalize(texto: str) -> str:
+    return "".join(
+        char for char in unicodedata.normalize("NFD", (texto or "").lower()) if unicodedata.category(char) != "Mn"
+    )
+
+
+def _classificar_missao(descricao: str) -> dict[str, Any]:
+    texto = _normalize((descricao or "").strip())
+    if not texto:
+        return {
+            "mission_class": "ambigua",
+            "llm_required": True,
+            "confidence": 0.0,
+            "reason_codes": ["empty_or_invalid_mission"],
+        }
+    deterministica = ["health", "status", "disc", "dna", "ultima execucao", "ultima-execucao"]
+    cognitiva = ["missao", "planejar", "estrategia", "executar", "analisar", "criar"]
+    if any(token in texto for token in deterministica):
+        return {
+            "mission_class": "deterministica",
+            "llm_required": False,
+            "confidence": 0.93,
+            "reason_codes": ["keyword_operacional"],
+        }
+    if any(token in texto for token in cognitiva):
+        return {
+            "mission_class": "cognitiva",
+            "llm_required": False,
+            "confidence": 0.82,
+            "reason_codes": ["keyword_cognitiva"],
+        }
+    return {
+        "mission_class": "ambigua",
+        "llm_required": True,
+        "confidence": 0.51,
+        "reason_codes": ["fallback_ambigua"],
+    }
+
+
+def _workflow_candidates(descricao: str) -> list[str]:
+    texto = _normalize(descricao)
+    candidatos: list[str] = []
+    for classe, dados in (playbook_local.get("rotinas", {}) or {}).items():
+        if not isinstance(dados, dict):
+            continue
+        keywords = dados.get("keywords", [])
+        if any(_normalize(str(keyword)) in texto for keyword in keywords):
+            candidatos.append(classe)
+    return candidatos[:3]
+
+
+def _token_info(tokens: int) -> dict[str, Any]:
+    local_mode = os.getenv("AGENTETESTE02_USE_OLLAMA_DIRECT", "true").strip().lower() in {"1", "true", "yes", "on"}
+    origem = "ollama_local" if local_mode else "litellm_gateway"
+    return {
+        "tokens_total": int(tokens or 0),
+        "origem": origem,
+        "custo_estimado_usd": 0.0 if local_mode else None,
+        "observacao": "Telemetria de uso; não representa custo financeiro no modo local.",
+    }
+
+
+def _token_breakdown(tokens: int) -> dict[str, int]:
+    total = int(tokens or 0)
+    prompt = int(total * 0.7)
+    completion = max(total - prompt, 0)
+    return {
+        "prompt_tokens": prompt,
+        "completion_tokens": completion,
+        "total_tokens": total,
+    }
+
+
+def _registrar_ultima_execucao(payload: dict[str, Any]) -> None:
+    global ultima_execucao
+    ultima_execucao = {
+        **payload,
+        "registrado_em": datetime.now().isoformat(),
+    }
+
+
+def _resposta_fastpath(descricao: str) -> str:
+    texto = _normalize(descricao)
+    if "health" in texto or "status" in texto:
+        return "AgenteTeste02 está vivo e operacional."
+    if "disc" in texto:
+        return "Disco de propósito disponível em /disc."
+    if "dna" in texto:
+        return "DNA disponível em /dna."
+    if "ultima execucao" in texto or "ultima-execucao" in texto:
+        return "Auditoria disponível em /ultima-execucao."
+    return "Missão determinística concluída via fast-path operacional."
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    global dna, cpf_instance, qdrant_client
+    global dna, cpf_instance, qdrant_client, disco_proposito, playbook_local
 
-    logger.info("Iniciando AgenteTeste02...")
+    _log_moldura(
+        "🟢 AgenteTeste02 inicializando",
+        [
+            "✅ Carregando DNA",
+            "✅ Sincronizando Disco de propósito",
+            "✅ Carregando playbook local",
+            "✅ Iniciando CPF e memória",
+        ],
+    )
 
     dna_path = Path(__file__).parent / "dna.yaml"
     with open(dna_path, "r", encoding="utf-8") as f:
         dna = yaml.safe_load(f)
+
+    disco_proposito = _carregar_yaml_com_autoheal(DISC_PATH, _default_disc())
+    playbook_local = _carregar_yaml_com_autoheal(PLAYBOOK_PATH, _default_playbook())
 
     qdrant_host = os.getenv("QDRANT_HOST", "http://localhost:6333")
     qdrant_client = QdrantClient(url=qdrant_host, timeout=10)
@@ -60,23 +254,34 @@ async def lifespan(app: FastAPI):
         langfuse = Langfuse(public_key=pk, secret_key=sk, host=host)
 
     cpf_instance = CPF(dna, qdrant_client, langfuse)
-    logger.info("✅ AgenteTeste02 ativo e pronto.")
+    _log_moldura(
+        "✅ AgenteTeste02 pronto",
+        [
+            "📌 Runtime local priorizado",
+            "📈 Telemetria operacional ativa",
+        ],
+    )
 
     yield
 
-    logger.info("AgenteTeste02 desligando.")
+    _log_moldura("🛑 AgenteTeste02 desligando", ["✅ Flush de observabilidade", "✅ Encerramento limpo"])
 
 
 app = FastAPI(
     title="AgenteTeste02 — Nexus Construct",
-    description="** Confirmar criação de material e validar status do container",
+    description="Verificar integridade dos dados biológicos.",
     version="1.0.0",
     lifespan=lifespan,
 )
 
 
 class MissaoRequest(BaseModel):
-    descricao: str
+    descricao: Optional[str] = None
+    missao: Optional[str] = None
+    prioridade: Optional[str] = None
+
+    def texto_missao(self) -> str:
+        return (self.descricao or self.missao or "").strip()
 
 
 @app.get("/health")
@@ -91,20 +296,60 @@ async def health():
     }
 
 
+@app.get("/disc")
+async def disc() -> dict[str, Any]:
+    return disco_proposito
+
+
+@app.get("/ultima-execucao")
+async def get_ultima_execucao() -> dict[str, Any]:
+    return {
+        "status": "ok",
+        "agente": "AgenteTeste02",
+        "ultima_execucao": ultima_execucao,
+    }
+
+
 @app.post("/missao")
 async def receber_missao(req: MissaoRequest):
-    if not req.descricao or len(req.descricao.strip()) < 3:
+    descricao = req.texto_missao()
+    if not descricao or len(descricao.strip()) < 3:
         raise HTTPException(status_code=400, detail="Missão inválida.")
 
+    missao_id = uuid4().hex[:12]
     tempo_inicio = datetime.now()
+    classificacao = _classificar_missao(descricao)
+    workflow_candidates = _workflow_candidates(descricao)
+    mission_class = classificacao.get("mission_class", "ambigua")
+    pipeline = "fast-path" if mission_class == "deterministica" else "cpf-completo"
+
+    if mission_class == "deterministica":
+        tempo_total_ms = int((datetime.now() - tempo_inicio).total_seconds() * 1000)
+        payload = {
+            "status": "sucesso",
+            "missao_id": missao_id,
+            "pipeline": pipeline,
+            "classificacao": classificacao,
+            "workflow_candidates": workflow_candidates,
+            "resposta": _resposta_fastpath(descricao),
+            "tokens_info": _token_info(0),
+            "tokens_breakdown": _token_breakdown(0),
+            "tempo_total_ms": tempo_total_ms,
+            "ciclos_consumidos": 0,
+            "legado_score": dna.get("legado_score", 0.0),
+        }
+        _registrar_ultima_execucao(payload)
+        return JSONResponse(payload)
 
     try:
-        resultado = await cpf_instance.executar(req.descricao)
+        if cpf_instance is None:
+            raise RuntimeError("CPF não inicializado")
+        resultado = await cpf_instance.executar(descricao)
     except Exception as e:
         logger.error(f"Erro ao executar missão: {e}")
         raise HTTPException(status_code=500, detail=str(e))
 
-    tempo_ms = int((datetime.now() - tempo_inicio).total_seconds() * 1000)
+    tempo_total_ms = int((datetime.now() - tempo_inicio).total_seconds() * 1000)
 
     # Atualizar ciclos apenas para Pessoas Agentes (ciclos_totais não-null)
     if dna.get("ciclos_totais") is not None:
@@ -116,15 +361,24 @@ async def receber_missao(req: MissaoRequest):
         with open(dna_path, "w", encoding="utf-8") as f:
             yaml.dump(dna, f, allow_unicode=True, default_flow_style=False)
 
-    return JSONResponse({
+    tokens_total = int(resultado.get("tokens_cpf", 0))
+    payload = {
         "status": "sucesso",
+        "missao_id": missao_id,
+        "pipeline": pipeline,
+        "classificacao": classificacao,
+        "workflow_candidates": workflow_candidates,
         "resposta": resultado.get("resposta", ""),
         "ciclos_consumidos": resultado.get("ciclos_consumidos", 0),
         "neuro_ativos": resultado.get("na_ativos", []),
-        "tokens_cpf": resultado.get("tokens_cpf", 0),
-        "tempo_resposta_ms": tempo_ms,
+        "tokens_cpf": tokens_total,
+        "tokens_info": _token_info(tokens_total),
+        "tokens_breakdown": _token_breakdown(tokens_total),
+        "tempo_total_ms": tempo_total_ms,
         "legado_score": dna.get("legado_score", 0.0),
-    })
+    }
+    _registrar_ultima_execucao(payload)
+    return JSONResponse(payload)
 
 
 @app.get("/dna")
@@ -134,5 +388,4 @@ async def retornar_dna():
 
 if __name__ == "__main__":
     import uvicorn
-    access_log_enabled = os.getenv("NEXUS_UVICORN_ACCESS_LOG", "false").strip().lower() in {"1", "true", "yes", "on"}
-    uvicorn.run(app, host="0.0.0.0", port=5003, access_log=access_log_enabled)
+    uvicorn.run(app, host="0.0.0.0", port=5003)

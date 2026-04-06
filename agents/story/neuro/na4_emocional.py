@@ -1,13 +1,12 @@
 """
 NA4 - Emocional (Límbico)
-Modelo: qwen-local via LiteLLM. Velocidade < 1s. Custo: $0.
-Ativado apenas se qe_nivel != 'baixo'. Story tem QE alto — sempre ativo.
-Empatia, tom emocional, conexão com audiência.
+Modelo: qwen2.5:7b via Ollama.
+Ativado apenas se qe_nivel != 'baixo'.
 """
 import logging
 from openai import AsyncOpenAI
 
-logger = logging.getLogger(__name__)
+logger = logging.getLogger("story.na4_emocional")
 
 SYSTEM_PROMPT = """Você é o NA4-Emocional de Story — o sensor de emoção e empatia.
 Story tem QE altíssimo e lê a audiência como ninguém.
@@ -30,7 +29,7 @@ async def process(state: dict, llm_client: AsyncOpenAI, qe_nivel: str = "alto") 
 
     try:
         response = await llm_client.chat.completions.create(
-            model="qwen-local",
+            model="qwen2.5:7b",
             messages=[
                 {"role": "system", "content": SYSTEM_PROMPT},
                 {"role": "user", "content": f"Missão: {missao}"},
@@ -41,7 +40,7 @@ async def process(state: dict, llm_client: AsyncOpenAI, qe_nivel: str = "alto") 
         output = response.choices[0].message.content.strip()
         state["na4_output"] = output
         state["na_ativos"] = state.get("na_ativos", []) + ["na4"]
-        logger.info(f"[NA4] Tom emocional: {output}")
+        logger.debug(f"[NA4] Tom emocional: {output[:120]}...")
 
     except Exception as e:
         logger.warning(f"[NA4] Erro: {e}")

@@ -8,7 +8,7 @@ import os
 from openai import AsyncOpenAI
 from na_bus import na_log, na_start, na_done
 
-logger = logging.getLogger(__name__)
+logger = logging.getLogger("flynn.na6_executor")
 
 SYSTEM_PROMPT = """Você é o NA6-Executor de Story — o agente da ação imediata.
 Sua função: definir os próximos passos concretos após essa missão.
@@ -43,7 +43,7 @@ async def process(state: dict, llm_client: AsyncOpenAI) -> dict:
         state["na6_output"] = output
         state["na_ativos"] = state.get("na_ativos", []) + ["na6"]
         na_log("na6", output)
-        logger.info(f"[NA6] Ações: {output}")
+        logger.debug(f"[NA6] Ações: {output}")
 
     except Exception as e:
         logger.warning(f"[NA6] Erro: {e}")

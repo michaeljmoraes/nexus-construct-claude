@@ -1,12 +1,11 @@
 """
 NA3 - Intuitivo (Sináptico)
-Modelo: mistral-local via LiteLLM. Velocidade < 2s. Custo: $0.
-Pensamento lateral, padrões invisíveis, conexões criativas inesperadas.
+Modelo: mistral:7b via Ollama. Insight criativo e lateral.
 """
 import logging
 from openai import AsyncOpenAI
 
-logger = logging.getLogger(__name__)
+logger = logging.getLogger("story.na3_intuitivo")
 
 SYSTEM_PROMPT = """Você é o NA3-Intuitivo de Story — o detector de padrões invisíveis.
 DNA de Story: Steve Jobs (narrativa) + Gary Vee (timing) + Dan Harmon (estrutura caótica).
@@ -28,7 +27,7 @@ async def process(state: dict, llm_client: AsyncOpenAI) -> dict:
 
     try:
         response = await llm_client.chat.completions.create(
-            model="mistral-local",
+            model="mistral:7b",
             messages=[
                 {"role": "system", "content": SYSTEM_PROMPT},
                 {"role": "user", "content": f"Missão: {missao}"},
@@ -39,7 +38,7 @@ async def process(state: dict, llm_client: AsyncOpenAI) -> dict:
         output = response.choices[0].message.content.strip()
         state["na3_output"] = output
         state["na_ativos"] = state.get("na_ativos", []) + ["na3"]
-        logger.info(f"[NA3] Insight: {output}")
+        logger.debug(f"[NA3] Insight: {output[:120]}...")
 
     except Exception as e:
         logger.warning(f"[NA3] Erro: {e}")

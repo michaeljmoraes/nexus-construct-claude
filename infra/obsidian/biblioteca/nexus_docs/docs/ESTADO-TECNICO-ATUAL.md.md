@@ -50,10 +50,6 @@ indexado_em: nexus_knowledge
   - `name: nexus-onboarding`
   - `nexus.agent_class=person`
   - `container_name` no padrão `person-*`
-- Validação end-to-end concluída com criação de `AgenteTeste13` via Flynn:
-  - container `person-agenteteste13` em `Up`
-  - `docker inspect` com `com.docker.compose.project=nexus-onboarding`
-  - `GET http://localhost:5013/health` retornando 200
 
 ### Atualização operacional (2026-04-03) — limpeza do onboarding 5000 + rebuild dos agentes ativos
 

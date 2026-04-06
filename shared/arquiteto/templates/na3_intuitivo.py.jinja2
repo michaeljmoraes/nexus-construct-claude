@@ -1,6 +1,6 @@
 """
 NA3 - Intuitivo de {{ agent_name }}.
-Modelo: mistral-local via LiteLLM. $0. Insight criativo e lateral.
+Modelo: mistral:7b via Ollama. Insight criativo e lateral.
 """
 import logging
 from openai import AsyncOpenAI
@@ -22,7 +22,7 @@ async def process(state: dict, llm_client: AsyncOpenAI) -> dict:
 
     try:
         response = await llm_client.chat.completions.create(
-            model="mistral-local",
+            model="mistral:7b",
             messages=[
                 {"role": "system", "content": SYSTEM_PROMPT},
                 {"role": "user", "content": f"Missão: {missao}"},

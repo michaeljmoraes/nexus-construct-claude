@@ -1,9 +1,25 @@
 {
-  "agenteteste14": {
-    "service_name": "agenteteste14",
-    "image": "nexus-agenteteste14",
-    "container_name": "person-agenteteste14",
-    "porta": 5014,
+  "calculadora": {
+    "service_name": "calculadora",
+    "image": "nexus-calculadora",
+    "container_name": "program-calculadora",
+    "porta": 8201,
+    "tipo": "program",
+    "environment": {
+      "QDRANT_HOST": "http://qdrant:6333",
+      "REDIS_HOST": "redis",
+      "OLLAMA_HOST": "http://host.docker.internal:11434",
+      "LITELLM_URL": "http://host.docker.internal:11434",
+      "OBSIDIAN_VAULT_PATH": "/vault",
+      "WORLD_HTTP_URL": "http://nexus-world:8200"
+    },
+    "network": "nexus-network"
+  },
+  "agentetestematriz092026": {
+    "service_name": "agentetestematriz092026",
+    "image": "nexus-agentetestematriz092026",
+    "container_name": "person-agentetestematriz092026",
+    "porta": 5901,
     "tipo": "person",
     "environment": {
       "QDRANT_HOST": "http://qdrant:6333",
@@ -15,11 +31,11 @@
     },
     "network": "nexus-network"
   },
-  "agenteteste15": {
-    "service_name": "agenteteste15",
-    "image": "nexus-agenteteste15",
-    "container_name": "person-agenteteste15",
-    "porta": 5015,
+  "agenteteste01": {
+    "service_name": "agenteteste01",
+    "image": "nexus-agenteteste01",
+    "container_name": "person-agenteteste01",
+    "porta": 5002,
     "tipo": "person",
     "environment": {
       "QDRANT_HOST": "http://qdrant:6333",
@@ -31,43 +47,11 @@
     },
     "network": "nexus-network"
   },
-  "agenteteste16": {
-    "service_name": "agenteteste16",
-    "image": "nexus-agenteteste16",
-    "container_name": "person-agenteteste16",
-    "porta": 5016,
-    "tipo": "person",
-    "environment": {
-      "QDRANT_HOST": "http://qdrant:6333",
-      "REDIS_HOST": "redis",
-      "OLLAMA_HOST": "http://host.docker.internal:11434",
-      "LITELLM_URL": "http://host.docker.internal:11434",
-      "OBSIDIAN_VAULT_PATH": "/vault",
-      "WORLD_HTTP_URL": "http://nexus-world:8200"
-    },
-    "network": "nexus-network"
-  },
-  "agenteteste17": {
-    "service_name": "agenteteste17",
-    "image": "nexus-agenteteste17",
-    "container_name": "person-agenteteste17",
-    "porta": 5017,
-    "tipo": "person",
-    "environment": {
-      "QDRANT_HOST": "http://qdrant:6333",
-      "REDIS_HOST": "redis",
-      "OLLAMA_HOST": "http://host.docker.internal:11434",
-      "LITELLM_URL": "http://host.docker.internal:11434",
-      "OBSIDIAN_VAULT_PATH": "/vault",
-      "WORLD_HTTP_URL": "http://nexus-world:8200"
-    },
-    "network": "nexus-network"
-  },
-  "agenteteste18": {
-    "service_name": "agenteteste18",
-    "image": "nexus-agenteteste18",
-    "container_name": "person-agenteteste18",
-    "porta": 5018,
+  "agenteteste02": {
+    "service_name": "agenteteste02",
+    "image": "nexus-agenteteste02",
+    "container_name": "person-agenteteste02",
+    "porta": 5003,
     "tipo": "person",
     "environment": {
       "QDRANT_HOST": "http://qdrant:6333",

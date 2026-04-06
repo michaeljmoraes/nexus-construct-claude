@@ -7,6 +7,7 @@ import json
 from collections import deque
 from datetime import datetime
 from pathlib import Path
+import time
 
 _FEED_PATH = Path(__file__).parent / "na_feed_cache.json"
 
@@ -16,6 +17,9 @@ _na_logs: dict[str, deque] = {f"na{i}": deque(maxlen=15) for i in range(1, 9)}
 _global_feed: deque = deque(maxlen=50)
 # Conjunto de NAs atualmente em execução (real-time)
 _running: set = set()
+_last_entry_key: tuple[str, str, str] | None = None
+_last_entry_ts: float = 0.0
+_DEDUP_WINDOW_SECONDS = 1.5
 
 
 def _load_from_disk() -> None:
@@ -51,6 +55,12 @@ _load_from_disk()
 
 def na_log(na_id: str, msg: str, nivel: str = "info") -> None:
     """Publica atividade de um neurônio no bus."""
+    global _last_entry_key, _last_entry_ts
+    now = time.time()
+    key = (na_id, msg, nivel)
+    if _last_entry_key == key and (now - _last_entry_ts) <= _DEDUP_WINDOW_SECONDS:
+        return
+
     entry = {
         "ts": datetime.now().strftime("%H:%M:%S"),
         "na": na_id,
@@ -61,6 +71,8 @@ def na_log(na_id: str, msg: str, nivel: str = "info") -> None:
     if bucket is not None:
         bucket.appendleft(entry)
     _global_feed.appendleft(entry)
+    _last_entry_key = key
+    _last_entry_ts = now
     _save_to_disk()
 
 

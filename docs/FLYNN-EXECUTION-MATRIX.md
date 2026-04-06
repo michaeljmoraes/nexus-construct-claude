@@ -124,3 +124,66 @@ A phase is complete only if all gates pass:
 3. Draft program-agent Disc schema and validation checklist.
 4. Produce migration dry-run report for phases 1 and 2.
 5. Submit governance summary for Delphus approval.
+
+---
+
+## 9) Baseline matrix — person and program agents
+
+### 9.1 Person-agent matrix (mandatory)
+
+- Purpose disc persisted at startup with YAML auto-heal (`disc.yaml`).
+- Local operational playbook loaded at startup (`playbook_local.yaml`).
+- Mission receives explicit `missao_id`, classification and pipeline trace.
+- Classification gate enforced before execution (`deterministica`, `cognitiva`, `ambigua`).
+- Fast-path deterministic branch returns real result directly in `POST /missao`.
+- Minimum telemetry contract in mission response:
+	- `tempo_total_ms`
+	- `tokens_info`
+	- `tokens_breakdown`
+	- `classificacao`
+	- `workflow_candidates`
+- Last execution audit endpoint available (`GET /ultima-execucao`).
+
+### 9.2 Program-agent matrix (pertinent scope)
+
+- Program Disc persisted in source and canonical Vault path.
+- Continuity middleware tracks recurrence and review signals.
+- Health and metrics endpoints stay mandatory (`/health`, `/metricas`).
+- Disc contract is queryable for governance (`GET /disc`).
+- Program runtime keeps compact logs and explicit operational scope.
+
+### 9.3 Founder-agent matrix (mandatory)
+
+- Founder mission endpoints must emit canonical mission envelope logs:
+	- `INICIO DA MISSAO`
+	- `[API-<Agente>] [REQ] ... missao_chars=<n>`
+	- `[MISSION.TEXT] MISSAO_INTEGRAL_BEGIN/END`
+	- `[API-<Agente>] [DONE] ...`
+	- `FIM DA MISSAO`
+- Founder mission response must keep minimum telemetry contract:
+	- `tempo_total_ms`
+	- `tokens_info`
+	- `tokens_breakdown`
+	- `classificacao`
+	- `workflow_candidates`
+- Founder runtime must preserve compact logs and explicit operational scope.
+
+### 9.4 Canonical mission log contract (all classes)
+
+- Applies to person, program and founder agents whenever a mission endpoint exists.
+- Canonical API layer fields in `[REQ]`:
+	- `api_id`
+	- `classe`
+	- `pipeline`
+	- `prioridade`
+	- `missao_chars`
+- Canonical CPF layer fields in `[MISSAO]` and `[RESUMO]`:
+	- `cpf_id`
+	- `api_id`
+	- `classe`
+	- `pipeline`
+	- `nas`
+	- `ciclos`
+	- `tokens`
+	- `tempo_ms`
+	- `missao`

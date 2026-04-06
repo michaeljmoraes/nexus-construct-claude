@@ -1,11 +1,11 @@
 """
 NA2 - Técnico de researcher.
-Modelo: deepseek-coder-local via LiteLLM. $0. Analisa aspectos técnicos.
+Modelo: deepseek-coder:6.7b via Ollama. Analisa aspectos técnicos.
 """
 import logging
 from openai import AsyncOpenAI
 
-logger = logging.getLogger(__name__)
+logger = logging.getLogger("researcher.na2_tecnico")
 
 SYSTEM_PROMPT = """Você é o NA2-Técnico de researcher no Nexus Construct.
 Sua função: analisar os aspectos técnicos e estruturais da missão recebida.
@@ -26,7 +26,7 @@ async def process(state: dict, llm_client: AsyncOpenAI) -> dict:
 
     try:
         response = await llm_client.chat.completions.create(
-            model="deepseek-coder-local",
+            model="deepseek-coder:6.7b",
             messages=[
                 {"role": "system", "content": SYSTEM_PROMPT},
                 {"role": "user", "content": f"Missão: {missao}{contexto_memoria}"},
@@ -37,7 +37,7 @@ async def process(state: dict, llm_client: AsyncOpenAI) -> dict:
         output = response.choices[0].message.content.strip()
         state["na2_output"] = output
         state["na_ativos"] = state.get("na_ativos", []) + ["na2"]
-        logger.info(f"[NA2] Processado: {output}")
+        logger.debug(f"[NA2] Processado: {output[:120]}...")
     except Exception as e:
         logger.warning(f"[NA2] Erro: {e}")
         state["na2_output"] = ""

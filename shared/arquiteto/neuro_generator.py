@@ -16,10 +16,10 @@ TEMPLATES_DIR = Path(__file__).parent / "templates"
 
 # CPF model map based on qi_nivel
 CPF_MODEL_MAP = {
-    "baixo":   "phi3-local",
-    "medio":   "mistral-local",
-    "alto":    "mistral-local",   # claude-haiku when Anthropic credits available
-    "genius":  "mistral-local",   # claude-sonnet when Anthropic credits available
+    "baixo":   "phi3:mini",
+    "medio":   "mistral:7b",
+    "alto":    "qwen2.5:7b",
+    "genius":  "qwen2.5:7b",
 }
 
 # NA template → output filename mapping
@@ -58,6 +58,44 @@ class NeuroGenerator:
         if tipo == "programa":
             return Path("agents/programas") / agent_name
         return Path("agents") / agent_name
+
+    @staticmethod
+    def _canonical_model_name(model_name: Optional[str]) -> Optional[str]:
+        if model_name is None:
+            return None
+        alias_map = {
+            "mistral-local": "mistral:7b",
+            "deepseek-coder-local": "deepseek-coder:6.7b",
+            "qwen-local": "qwen2.5:7b",
+            "phi3-local": "phi3:mini",
+        }
+        return alias_map.get(model_name, model_name)
+
+    def _ensure_canonical_model_matrix(self, dna: dict) -> dict:
+        model_matrix = {
+            "na2": "deepseek-coder:6.7b",
+            "na3": "mistral:7b",
+            "na4": "qwen2.5:7b",
+            "na6": "phi3:mini",
+        }
+        existing = dna.get("modelos_neuro")
+        if isinstance(existing, dict):
+            for key, value in list(existing.items()):
+                existing[key] = self._canonical_model_name(str(value))
+            for key, value in model_matrix.items():
+                existing.setdefault(key, value)
+            dna["modelos_neuro"] = existing
+        else:
+            dna["modelos_neuro"] = model_matrix
+
+        cpf_model = dna.get("cpf_modelo_inicial")
+        if isinstance(cpf_model, str) and cpf_model.strip():
+            dna["cpf_modelo_inicial"] = self._canonical_model_name(cpf_model.strip())
+        else:
+            qi_nivel = str(dna.get("qi_nivel", "medio")).strip().lower()
+            dna["cpf_modelo_inicial"] = CPF_MODEL_MAP.get(qi_nivel, "mistral:7b")
+
+        return dna
 
     def _disc_classification(self, dna: dict) -> tuple[str, str, str]:
         """Return the canonical class, domain and governor for the purpose disc."""
@@ -164,7 +202,7 @@ class NeuroGenerator:
                 "name": agent_name,
                 "type": f"agent_{agent_class}",
                 "port": porta,
-                "model": str(dna.get("cpf_modelo_inicial", "mistral-local")),
+                "model": str(dna.get("cpf_modelo_inicial", "mistral:7b")),
                 "restart": "always",
             },
         }
@@ -184,12 +222,12 @@ class NeuroGenerator:
     def modelo_para_na(self, na_id: str, dna: dict) -> Optional[str]:
         """Returns the LLM model for a given NA based on DNA config."""
         mapa = {
-            "na1": CPF_MODEL_MAP.get(dna.get("qi_nivel", "medio"), "mistral-local"),
-            "na2": "deepseek-coder-local",
-            "na3": "mistral-local",
-            "na4": "qwen-local",
+            "na1": CPF_MODEL_MAP.get(str(dna.get("qi_nivel", "medio")).strip().lower(), "mistral:7b"),
+            "na2": "deepseek-coder:6.7b",
+            "na3": "mistral:7b",
+            "na4": "qwen2.5:7b",
             "na5": None,   # embedding, not generation
-            "na6": "phi3-local",
+            "na6": "phi3:mini",
             "na7": None,   # rules-only, no LLM
             "na9": None,   # continuity-only, no LLM
         }
@@ -227,11 +265,6 @@ class NeuroGenerator:
         arquivos = [str(init_file)]
 
         for na_id, template_name in NA_TEMPLATES.items():
-            # NA4 only if qe_nivel != baixo
-            if na_id == "na4_emocional" and dna.get("qe_nivel") == "baixo":
-                logger.info(f"[NeuroGen] Pulando NA4 — qe_nivel=baixo para {agent_name}")
-                continue
-
             template_path = TEMPLATES_DIR / template_name
             if not template_path.exists():
                 logger.warning(f"[NeuroGen] Template não encontrado: {template_name}")
@@ -347,6 +380,8 @@ class NeuroGenerator:
         """
         logger.info(f"[NeuroGen] Iniciando geração completa do agente: {agent_name}")
 
+        dna = self._ensure_canonical_model_matrix(dna)
+
         dna_file = await self.generate_dna(agent_name, dna)
         disc_file = await self.generate_disc(agent_name, dna)
         neuro_files = await self.generate(agent_name, dna)
@@ -362,7 +397,7 @@ class NeuroGenerator:
             "api_file": api_file,
             "requirements_file": req_file,
             "dockerfile": dockerfile,
-            "total_files": 1 + 1 + len(neuro_files) + 1 + 1 + 1,
+            "total_files": 1 + 1 + 1 + len(neuro_files) + 1 + 1 + 1,
         }
 
         logger.info(

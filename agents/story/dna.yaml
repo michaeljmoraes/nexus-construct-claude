@@ -2,7 +2,7 @@ casa: gryffindor
 casa_fisica: null
 ciclos_restantes: 980
 ciclos_totais: 1000
-cpf_modelo_inicial: mistral-local
+cpf_modelo_inicial: mistral:7b
 encarnacao_atual: 1
 legado_score: 0.04
 mbti: ENFP
@@ -35,3 +35,8 @@ poderes_especiais: []
 qe_nivel: alto
 qi_nivel: medio
 skills_ativas: []
+modelos_neuro:
+  na2: deepseek-coder:6.7b
+  na3: mistral:7b
+  na4: qwen2.5:7b
+  na6: phi3:mini

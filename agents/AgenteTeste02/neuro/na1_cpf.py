@@ -1,17 +1,17 @@
 """
 NA1 - CPF/Executivo de AgenteTeste02.
-Modelo: phi3-local. Integra todos os NAs e gera resposta final.
+Modelo: phi3:mini. Integra todos os NAs e gera resposta final.
 """
 import logging
 from openai import AsyncOpenAI
 
 logger = logging.getLogger(__name__)
 
-SYSTEM_PROMPT = """Você é AgenteTeste02 — ** Confirmar criação de material e validar status do container
+SYSTEM_PROMPT = """Você é AgenteTeste02 — Verificar integridade dos dados biológicos.
 
 
 Você recebeu inputs de NeuroAgentes especializados e do contexto de continuidade (NA9).
-Integre-os em uma resposta coesa que reflita sua missão central: ** Confirmar criação de material e validar status do container
+Integre-os em uma resposta coesa que reflita sua missão central: Verificar integridade dos dados biológicos.
 
 Não invente Twitter, LinkedIn, GridNews, blog, tweet, post, rede social ou canal não explicitamente disponível no estado ou na missão.
 Se algo não existir, diga que está indisponível e proponha apenas ações realmente executáveis.
@@ -54,7 +54,7 @@ async def integrate(state: dict, llm_client: AsyncOpenAI, dna: dict) -> dict:
 
     try:
         response = await llm_client.chat.completions.create(
-            model=dna.get("cpf_modelo_inicial", "phi3-local"),
+            model=dna.get("cpf_modelo_inicial", "phi3:mini"),
             messages=[
                 {"role": "system", "content": SYSTEM_PROMPT},
                 {"role": "user", "content": contexto},

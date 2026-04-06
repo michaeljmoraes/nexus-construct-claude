@@ -1,6 +1,6 @@
 """
 NA4 - Emocional de AgenteTeste02.
-Modelo: qwen-local via LiteLLM. $0. Apenas ativo se qe_nivel != baixo.
+Modelo: qwen2.5:7b via Ollama. Apenas ativo se qe_nivel != baixo.
 """
 import logging
 from openai import AsyncOpenAI
@@ -9,7 +9,7 @@ logger = logging.getLogger(__name__)
 
 SYSTEM_PROMPT = """Você é o NA4-Emocional de AgenteTeste02 no Nexus Construct.
 Sua função: avaliar a dimensão emocional, relacional e cultural da missão.
-Contexto do agente: ** Confirmar criação de material e validar status do container
+Contexto do agente: Verificar integridade dos dados biológicos.
 Seja empático mas objetivo. 2-3 frases máximo."""
 
 
@@ -22,7 +22,7 @@ async def process(state: dict, llm_client: AsyncOpenAI, qe_nivel: str = "medio")
 
     try:
         response = await llm_client.chat.completions.create(
-            model="qwen-local",
+            model="qwen2.5:7b",
             messages=[
                 {"role": "system", "content": SYSTEM_PROMPT},
                 {"role": "user", "content": f"Missão: {missao}"},

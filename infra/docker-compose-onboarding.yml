@@ -1,17 +1,17 @@
 name: nexus-onboarding
 
 services:
-  agenteteste14:
-    image: nexus-agenteteste14
-    container_name: person-agenteteste14
+  agenteteste01:
+    image: nexus-agenteteste01
+    container_name: person-agenteteste01
     labels:
       - nexus.kind=agent
       - nexus.domain=onboarding
       - nexus.agent_class=person
-      - nexus.agent_name=agenteteste14
+      - nexus.agent_name=agenteteste01
       - nexus.operator=delphus
     ports:
-      - "5014:5014"
+      - "5002:5002"
     environment:
       - LITELLM_URL=http://host.docker.internal:11434
       - OBSIDIAN_VAULT_PATH=/vault
@@ -23,19 +23,19 @@ services:
     networks:
       nexus-network:
         aliases:
-          - person-agenteteste14
+          - person-agenteteste01
 
-  agenteteste15:
-    image: nexus-agenteteste15
-    container_name: person-agenteteste15
+  agenteteste02:
+    image: nexus-agenteteste02
+    container_name: person-agenteteste02
     labels:
       - nexus.kind=agent
       - nexus.domain=onboarding
       - nexus.agent_class=person
-      - nexus.agent_name=agenteteste15
+      - nexus.agent_name=agenteteste02
       - nexus.operator=delphus
     ports:
-      - "5015:5015"
+      - "5003:5003"
     environment:
       - LITELLM_URL=http://host.docker.internal:11434
       - OBSIDIAN_VAULT_PATH=/vault
@@ -47,19 +47,19 @@ services:
     networks:
       nexus-network:
         aliases:
-          - person-agenteteste15
+          - person-agenteteste02
 
-  agenteteste16:
-    image: nexus-agenteteste16
-    container_name: person-agenteteste16
+  agentetestematriz092026:
+    image: nexus-agentetestematriz092026
+    container_name: person-agentetestematriz092026
     labels:
       - nexus.kind=agent
       - nexus.domain=onboarding
       - nexus.agent_class=person
-      - nexus.agent_name=agenteteste16
+      - nexus.agent_name=agentetestematriz092026
       - nexus.operator=delphus
     ports:
-      - "5016:5016"
+      - "5901:5901"
     environment:
       - LITELLM_URL=http://host.docker.internal:11434
       - OBSIDIAN_VAULT_PATH=/vault
@@ -71,19 +71,19 @@ services:
     networks:
       nexus-network:
         aliases:
-          - person-agenteteste16
+          - person-agentetestematriz092026
 
-  agenteteste17:
-    image: nexus-agenteteste17
-    container_name: person-agenteteste17
+  calculadora:
+    image: nexus-calculadora
+    container_name: program-calculadora
     labels:
       - nexus.kind=agent
       - nexus.domain=onboarding
-      - nexus.agent_class=person
-      - nexus.agent_name=agenteteste17
+      - nexus.agent_class=program
+      - nexus.agent_name=calculadora
       - nexus.operator=delphus
     ports:
-      - "5017:5017"
+      - "8201:8201"
     environment:
       - LITELLM_URL=http://host.docker.internal:11434
       - OBSIDIAN_VAULT_PATH=/vault
@@ -95,31 +95,7 @@ services:
     networks:
       nexus-network:
         aliases:
-          - person-agenteteste17
-
-  agenteteste18:
-    image: nexus-agenteteste18
-    container_name: person-agenteteste18
-    labels:
-      - nexus.kind=agent
-      - nexus.domain=onboarding
-      - nexus.agent_class=person
-      - nexus.agent_name=agenteteste18
-      - nexus.operator=delphus
-    ports:
-      - "5018:5018"
-    environment:
-      - LITELLM_URL=http://host.docker.internal:11434
-      - OBSIDIAN_VAULT_PATH=/vault
-      - OLLAMA_HOST=http://host.docker.internal:11434
-      - QDRANT_HOST=http://qdrant:6333
-      - REDIS_HOST=redis
-      - WORLD_HTTP_URL=http://nexus-world:8200
-    restart: unless-stopped
-    networks:
-      nexus-network:
-        aliases:
-          - person-agenteteste18
+          - program-calculadora
 
 networks:
   nexus-network:

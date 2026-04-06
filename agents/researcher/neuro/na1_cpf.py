@@ -1,11 +1,11 @@
 """
 NA1 - CPF/Executivo de researcher.
-Modelo: mistral-local. Integra todos os NAs e gera resposta final.
+Modelo: mistral:7b. Integra todos os NAs e gera resposta final.
 """
 import logging
 from openai import AsyncOpenAI
 
-logger = logging.getLogger(__name__)
+logger = logging.getLogger("researcher.na1_cpf")
 
 SYSTEM_PROMPT = """Você é researcher — Pesquisa profunda e sintese de conhecimento. Analise critica de informacoes complexas.
 
@@ -57,7 +57,7 @@ async def integrate(state: dict, llm_client: AsyncOpenAI, dna: dict) -> dict:
 
     try:
         response = await llm_client.chat.completions.create(
-            model=dna.get("cpf_modelo_inicial", "mistral-local"),
+            model=dna.get("cpf_modelo_inicial", "mistral:7b"),
             messages=[
                 {"role": "system", "content": SYSTEM_PROMPT},
                 {"role": "user", "content": contexto},
@@ -76,7 +76,7 @@ async def integrate(state: dict, llm_client: AsyncOpenAI, dna: dict) -> dict:
         state["resposta"] = resposta_final
         state["tokens_cpf"] = tokens_usados
         state["na_ativos"] = state.get("na_ativos", []) + ["na1"]
-        logger.info(f"[NA1] Resposta gerada ({tokens_usados} tokens): {resposta_final}")
+        logger.debug(f"[NA1] Resposta gerada ({tokens_usados} tokens): {resposta_final[:120]}...")
 
     except Exception as e:
         logger.error(f"[NA1] Erro crítico no CPF: {e}")

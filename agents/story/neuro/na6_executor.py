@@ -1,12 +1,11 @@
 """
 NA6 - Executor (Comportamental)
-Modelo: phi3-local via LiteLLM. Velocidade < 300ms. Custo: $0.
-Decide as ações concretas a tomar. Rápido e objetivo.
+Modelo: phi3:mini via Ollama. Decide ações concretas.
 """
 import logging
 from openai import AsyncOpenAI
 
-logger = logging.getLogger(__name__)
+logger = logging.getLogger("story.na6_executor")
 
 SYSTEM_PROMPT = """Você é o NA6-Executor de Story — o agente da ação imediata.
 Sua função: definir os próximos passos concretos após essa missão.
@@ -23,7 +22,7 @@ async def process(state: dict, llm_client: AsyncOpenAI) -> dict:
 
     try:
         response = await llm_client.chat.completions.create(
-            model="phi3-local",
+            model="phi3:mini",
             messages=[
                 {"role": "system", "content": SYSTEM_PROMPT},
                 {"role": "user", "content": f"Missão: {missao}"},
@@ -34,7 +33,7 @@ async def process(state: dict, llm_client: AsyncOpenAI) -> dict:
         output = response.choices[0].message.content.strip()
         state["na6_output"] = output
         state["na_ativos"] = state.get("na_ativos", []) + ["na6"]
-        logger.info(f"[NA6] Ações: {output}")
+        logger.debug(f"[NA6] Ações: {output[:120]}...")
 
     except Exception as e:
         logger.warning(f"[NA6] Erro: {e}")

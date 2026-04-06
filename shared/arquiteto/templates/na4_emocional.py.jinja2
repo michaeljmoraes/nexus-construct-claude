@@ -1,6 +1,6 @@
 """
 NA4 - Emocional de {{ agent_name }}.
-Modelo: qwen-local via LiteLLM. $0. Apenas ativo se qe_nivel != baixo.
+Modelo: qwen2.5:7b via Ollama. Apenas ativo se qe_nivel != baixo.
 """
 import logging
 from openai import AsyncOpenAI
@@ -22,7 +22,7 @@ async def process(state: dict, llm_client: AsyncOpenAI, qe_nivel: str = "medio")
 
     try:
         response = await llm_client.chat.completions.create(
-            model="qwen-local",
+            model="qwen2.5:7b",
             messages=[
                 {"role": "system", "content": SYSTEM_PROMPT},
                 {"role": "user", "content": f"Missão: {missao}"},

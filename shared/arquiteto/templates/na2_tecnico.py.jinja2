@@ -1,6 +1,6 @@
 """
 NA2 - Técnico de {{ agent_name }}.
-Modelo: deepseek-coder-local via LiteLLM. $0. Analisa aspectos técnicos.
+Modelo: deepseek-coder:6.7b via Ollama. Analisa aspectos técnicos.
 """
 import logging
 from openai import AsyncOpenAI
@@ -26,7 +26,7 @@ async def process(state: dict, llm_client: AsyncOpenAI) -> dict:
 
     try:
         response = await llm_client.chat.completions.create(
-            model="deepseek-coder-local",
+            model="deepseek-coder:6.7b",
             messages=[
                 {"role": "system", "content": SYSTEM_PROMPT},
                 {"role": "user", "content": f"Missão: {missao}{contexto_memoria}"},

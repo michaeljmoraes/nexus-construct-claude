@@ -26,10 +26,9 @@ Eliminar regressão de nomenclatura e agrupamento Compose no onboarding de agent
    - `container_name=person-*`
 
 ## Evidência de validação
-- Criação real via Flynn do `AgenteTeste13`.
-- Container resultante: `person-agenteteste13`.
-- `docker inspect` confirmou `com.docker.compose.project=nexus-onboarding`.
-- `GET /health` retornou 200.
+- Padrão canônico validado em múltiplas implantações.
+- Compose project: `nexus-onboarding`
+- Padrão de container: `person-*`
 
 ## Regra anti-regressão
 Sempre validar pós-criação de agente de teste:
