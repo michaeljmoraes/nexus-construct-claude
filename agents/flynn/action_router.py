@@ -15,6 +15,36 @@ from typing import Any, Literal
 ActionType = Literal["delegar", "criar_script", "executar_host", "nenhuma"]
 
 
+PROGRAM_INTENT_PHRASES: tuple[str, ...] = (
+    "agente programa",
+    "agente de programa",
+    "programa agente",
+    "programa de sistema",
+    "novo programa",
+    "programa novo",
+    "criar programa",
+    "faca um programa",
+    "faça um programa",
+    "governanca do programa",
+    "governança do programa",
+    "servico novo",
+    "serviço novo",
+)
+
+
+AGENT_INTENT_PHRASES: tuple[str, ...] = (
+    "novo agente",
+    "criar agente",
+    "agente novo",
+    "agente de teste",
+    "dna lab",
+    "gerar dna",
+    "criacao de agente",
+    "criação de agente",
+    "agente test",
+)
+
+
 @dataclass(frozen=True)
 class ActionPlan:
     tipo: ActionType
@@ -48,6 +78,19 @@ def _extrair_comando_host(texto: str) -> list[str] | None:
         if parte:
             return [p for p in parte.split(" ") if p]
     return None
+
+
+def _texto_indica_criacao_programa(texto: str) -> bool:
+    texto_lower = texto.lower()
+    if any(gatilho in texto_lower for gatilho in PROGRAM_INTENT_PHRASES):
+        return True
+
+    # Captura frases mistas, ex.: "crie um agente programa".
+    return bool(re.search(r"\bprograma\b", texto_lower) and re.search(r"\b(criar|crie|novo|nova|gerar|faca|faça)\b", texto_lower))
+
+
+def _texto_indica_criacao_agente(texto: str) -> bool:
+    return any(gatilho in texto.lower() for gatilho in AGENT_INTENT_PHRASES)
 
 
 def planear(
@@ -98,10 +141,10 @@ def planear(
     texto = f"{missao}\n{resposta}".lower()
     comando = _extrair_comando_host(missao) or _extrair_comando_host(resposta)
 
-    if any(p in texto for p in ["novo programa", "programa novo", "serviço novo", "governança do programa"]):
+    if _texto_indica_criacao_programa(texto):
         return ActionPlan(tipo="delegar", destino="dem", motivo="criação de programa ou governança de sistema")
 
-    if any(p in texto for p in ["novo agente", "criar agente", "agente novo", "agente de teste", "dna lab", "gerar dna", "criação de agente", "agente test"]):
+    if _texto_indica_criacao_agente(texto):
         return ActionPlan(tipo="delegar", destino="arquiteto", motivo="criação de agente/código/DNA")
 
     if any(p in texto for p in ["infra", "container", "deploy", "build", "health", "reiniciar", "monitorar", "zelador"]):

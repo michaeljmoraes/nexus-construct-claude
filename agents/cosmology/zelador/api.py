@@ -47,6 +47,7 @@ if not logger.handlers:
 
 DISC_PATH = Path(__file__).parent / "disc.yaml"
 PLAYBOOK_PATH = Path(__file__).parent / "playbook_local.yaml"
+FORCE_COGNITIVE_MODE = os.getenv("NEXUS_FORCE_COGNITIVE_MISSIONS", "true").strip().lower() in {"1", "true", "yes", "on"}
 
 disco_operacional: dict[str, Any] = {}
 playbook_local: dict[str, Any] = {}
@@ -188,6 +189,14 @@ def _carregar_yaml_com_autoheal(path: Path, fallback: dict[str, Any]) -> dict[st
 
 
 def _classificar_missao(descricao: str) -> dict[str, Any]:
+    if FORCE_COGNITIVE_MODE:
+        return {
+            "mission_class": "cognitiva",
+            "llm_required": False,
+            "confidence": 1.0,
+            "reason_codes": ["feature_flag:nexus_force_cognitive_missions"],
+        }
+
     texto = (descricao or "").strip().lower()
     if not texto:
         return {
@@ -223,6 +232,9 @@ def _classificar_missao(descricao: str) -> dict[str, Any]:
 
 
 def _workflow_candidates(descricao: str) -> list[str]:
+    if FORCE_COGNITIVE_MODE:
+        return []
+
     texto = (descricao or "").lower()
     candidatos: list[str] = []
     for classe, dados in (playbook_local.get("rotinas", {}) or {}).items():
@@ -866,6 +878,9 @@ def _build_e_run(req: ImplantarAgenteRequest) -> None:
 
         # Variáveis de ambiente
         unified_litellm_url = os.getenv("NEXUS_LITELLM_URL", os.getenv("LITELLM_URL", "http://host.docker.internal:11434"))
+        langfuse_host = os.getenv("LANGFUSE_HOST", "http://nexus-langfuse:3000")
+        langfuse_public_key = os.getenv("LANGFUSE_PUBLIC_KEY", "")
+        langfuse_secret_key = os.getenv("LANGFUSE_SECRET_KEY", "")
         env = {
             "QDRANT_HOST": "http://qdrant:6333",
             "REDIS_HOST": "redis",
@@ -873,7 +888,19 @@ def _build_e_run(req: ImplantarAgenteRequest) -> None:
             "LITELLM_URL": unified_litellm_url,
             "OBSIDIAN_VAULT_PATH": "/vault",
             "WORLD_HTTP_URL": "http://nexus-world:8200",
+            "LANGFUSE_HOST": langfuse_host,
         }
+        if langfuse_public_key:
+            env["LANGFUSE_PUBLIC_KEY"] = langfuse_public_key
+        if langfuse_secret_key:
+            env["LANGFUSE_SECRET_KEY"] = langfuse_secret_key
+
+        # Optional tracing metadata for better filtering in Langfuse UI.
+        if os.getenv("LANGFUSE_ENV"):
+            env["LANGFUSE_ENV"] = os.getenv("LANGFUSE_ENV", "")
+        if os.getenv("LANGFUSE_RELEASE"):
+            env["LANGFUSE_RELEASE"] = os.getenv("LANGFUSE_RELEASE", "")
+
         env.update(req.env_extras)
 
         # Iniciar container

@@ -69,6 +69,7 @@ _EXECUTOR_BASE_NEURONS = ["na7", "na2", "na6", "na1"]
 _CONTINUITY_NEURONS = ["na5", "na9"]
 _COGNITIVE_NEURONS = ["na3", "na4"]
 _COGNITIVE_CONFIDENCE_THRESHOLD = float(os.getenv("ARQUITETO_COGNITIVE_CONFIDENCE_THRESHOLD", "0.75"))
+FORCE_COGNITIVE_MODE = os.getenv("NEXUS_FORCE_COGNITIVE_MISSIONS", "true").strip().lower() in {"1", "true", "yes", "on"}
 
 
 @dataclass(slots=True)
@@ -305,7 +306,7 @@ def _classificar_intencao(nome: str, proposito: str, contexto: str = "") -> Miss
     """Classifica o pedido do Arquiteto e retorna workflow candidates canônicos."""
 
     texto = _normalizar_texto(" ".join(part for part in (nome, proposito, contexto) if part))
-    candidates = [workflow_match_to_dict(match) for match in match_workflows(texto, limit=5)]
+    candidates = [] if FORCE_COGNITIVE_MODE else [workflow_match_to_dict(match) for match in match_workflows(texto, limit=5)]
 
     top_workflow = candidates[0]["workflow"] if candidates else {}
     top_slug = str(top_workflow.get("slug", ""))
@@ -453,9 +454,12 @@ async def lifespan(app: FastAPI):
     langfuse = None
     pk = os.getenv("LANGFUSE_PUBLIC_KEY", "")
     sk = os.getenv("LANGFUSE_SECRET_KEY", "")
-    host = os.getenv("LANGFUSE_HOST", "https://us.cloud.langfuse.com")
+    host = os.getenv("LANGFUSE_HOST", "http://nexus-langfuse:3000")
     if pk and sk:
         langfuse = Langfuse(public_key=pk, secret_key=sk, host=host)
+        logger.info("[system.init] ✓ Langfuse tracing ativo (%s)", host)
+    else:
+        logger.warning("[system.init] ⚠ Langfuse sem chaves - tracing desabilitado")
 
     cpf_instance = CPF(dna, qdrant_client, langfuse)
     logger.info("[system.init] ✓ DNA Lab: Calibrado (cosmologia_nucleo)")
@@ -1017,7 +1021,7 @@ async def listar_workflows(scope: str | None = None, workflow_class: str | None 
 async def procurar_workflows(descricao: str, limit: int = 5):
     """Retorna workflows candidatos para um texto livre do Arquiteto."""
 
-    matches = [workflow_match_to_dict(match) for match in match_workflows(descricao, limit=limit)]
+    matches = [] if FORCE_COGNITIVE_MODE else [workflow_match_to_dict(match) for match in match_workflows(descricao, limit=limit)]
     return JSONResponse(
         {
             "status": "ok",
@@ -1110,6 +1114,10 @@ def _resolver_porta(porta_sugerida: int, tipo: str) -> int:
 
     if tipo == "pessoa":
         for porta in range(5002, 6000):
+            if porta not in portas_usadas:
+                return porta
+    elif tipo == "programa":
+        for porta in range(9007, 10000):
             if porta not in portas_usadas:
                 return porta
     else:

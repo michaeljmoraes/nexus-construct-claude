@@ -108,6 +108,69 @@ Se o Zelador reprovar o deploy:
 
 ---
 
+## 6.3) Matriz canônica — Agente Pessoa vs Agente Programa
+
+### Agente Pessoa
+
+- Destino de criação: `arquiteto`
+- Classe: `pessoa`
+- Diretório canônico: `agents/<NomeAgente>/`
+- Container canônico: `person-<nome-normalizado>`
+- Faixa de portas padrão: `5002-5999` (onboarding/teste)
+- Governança pós-criação: onboarding 5 fases + Buddy
+
+### Agente Programa
+
+- Destino de criação: `dem` (com materialização no Arquiteto)
+- Classe: `programa`
+- Diretório canônico: `agents/programas/<nome_programa>/`
+- Container canônico: `program-<nome-normalizado>`
+- Faixa de portas padrão: `9007-9999` (expansão de programas)
+- Governança pós-criação: diagnóstico operacional contínuo do DEM
+
+---
+
+## 6.4) Regra de decisão automática (Flynn)
+
+Ao receber solicitação de criação sem `tipo_acao`/`destino` explícitos:
+
+1. Se o texto indicar **programa** (ex.: "agente programa", "programa de sistema", "criar programa"), o Flynn força rota para `dem`.
+2. Se o texto indicar **agente pessoa** (ex.: "criar agente", "novo agente", "agente de teste"), o Flynn usa rota para `arquiteto`.
+3. Em texto misto contendo ambos, **programa tem precedência** sobre pessoa.
+
+---
+
+## 6.5) Regra de nome canônico na criação
+
+### Pessoa
+
+- Extração prioritária por padrões: `chamado <nome>`, `nome: <nome>`, `agente <nome>`.
+- Se não houver nome explícito, fallback para `AgenteTesteNN` no Arquiteto.
+
+### Programa
+
+- Extração prioritária por padrões: `programa chamado <nome>`, `chamado <nome>`, `nome: <nome>`.
+- Sem nome explícito, pode usar mapeamento de intenção para nomes canônicos (ex.: cálculo -> `calculadora`, tradução -> `tradutor`).
+- Se não houver match semântico, fallback para `programa_novo`.
+
+---
+
+## 6.6) Regra de observabilidade Langfuse na matriz de criação
+
+Para todo agente criado via fluxo Arquiteto → Zelador (pessoa ou programa), o runtime do novo container deve receber:
+
+- `LANGFUSE_HOST` (padrão interno: `http://nexus-langfuse:3000`)
+- `LANGFUSE_PUBLIC_KEY`
+- `LANGFUSE_SECRET_KEY`
+
+Regras operacionais:
+
+1. Sem chaves, o agente sobe com tracing desabilitado (warning explícito no startup).
+2. Com chaves, o startup deve registrar `Langfuse tracing ativo (...)`.
+3. O Zelador deve propagar as variáveis de tracing no deploy dinâmico para evitar diferenças entre agentes estáticos e agentes criados em runtime.
+
+---
+
 ## 6.1) Checklist operacional formal — Agente Pessoa
 
 - [ ] Disco de propósito persistente disponível no startup (`disc.yaml`).
@@ -144,15 +207,16 @@ Para qualquer agente de teste criado no fluxo Flynn → Arquiteto → Zelador:
 - Arquivo canônico do onboarding: `infra/docker-compose-onboarding.yml`
 - Nome interno do compose: `name: nexus-onboarding`
 - Labels obrigatórios no container implantado via Zelador:
-   - `com.docker.compose.project=nexus-onboarding`
-   - `com.docker.compose.service=<service_slug>`
+  - `com.docker.compose.project=nexus-onboarding`
+  - `com.docker.compose.service=<service_slug>`
 - Labels Nexus para identidade:
-   - `nexus.kind=agent`
-   - `nexus.domain=onboarding`
-   - `nexus.agent_class=person`
-   - `nexus.agent_name=<service_slug>`
+  - `nexus.kind=agent`
+  - `nexus.domain=onboarding`
+  - `nexus.agent_class=person`
+  - `nexus.agent_name=<service_slug>`
 
 Checklist mínimo pós-implantação:
+
 1. `docker inspect <container>` confirma `com.docker.compose.project=nexus-onboarding`
 2. `GET /health` retorna 200
 3. entrada correspondente atualizada em `infra/onboarding_registry.json`

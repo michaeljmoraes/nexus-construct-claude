@@ -105,6 +105,11 @@ Uma criação só pode ser marcada como concluída quando todos os itens abaixo 
 6. **Gate de Registro**
    - Registro operacional gravado (cronologia/egregor/docs de estado técnico conforme política vigente).
 
+7. **Gate de Observabilidade (Langfuse)**
+   - Agente criado inicia com `LANGFUSE_HOST` configurado.
+   - Se `LANGFUSE_PUBLIC_KEY` e `LANGFUSE_SECRET_KEY` estiverem presentes no runtime, startup deve registrar tracing ativo.
+   - Missão de teste pós-criação deve ser rastreável no Langfuse (nome de trace `missao_<agente>` ou equivalente do CPF).
+
 ---
 
 ## 6) Regras de bloqueio

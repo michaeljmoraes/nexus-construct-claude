@@ -25,14 +25,38 @@ services:
         aliases:
           - person-agenteteste01
 
-  agenteteste02:
-    image: nexus-agenteteste02
-    container_name: person-agenteteste02
+  auditorcontratosqa0604:
+    image: nexus-auditorcontratosqa0604
+    container_name: program-auditorcontratosqa0604
+    labels:
+      - nexus.kind=agent
+      - nexus.domain=onboarding
+      - nexus.agent_class=program
+      - nexus.agent_name=auditorcontratosqa0604
+      - nexus.operator=delphus
+    ports:
+      - "9007:9007"
+    environment:
+      - LITELLM_URL=http://host.docker.internal:11434
+      - OBSIDIAN_VAULT_PATH=/vault
+      - OLLAMA_HOST=http://host.docker.internal:11434
+      - QDRANT_HOST=http://qdrant:6333
+      - REDIS_HOST=redis
+      - WORLD_HTTP_URL=http://nexus-world:8200
+    restart: unless-stopped
+    networks:
+      nexus-network:
+        aliases:
+          - program-auditorcontratosqa0604
+
+  aurorapessoaqa0604:
+    image: nexus-aurorapessoaqa0604
+    container_name: person-aurorapessoaqa0604
     labels:
       - nexus.kind=agent
       - nexus.domain=onboarding
       - nexus.agent_class=person
-      - nexus.agent_name=agenteteste02
+      - nexus.agent_name=aurorapessoaqa0604
       - nexus.operator=delphus
     ports:
       - "5003:5003"
@@ -47,31 +71,7 @@ services:
     networks:
       nexus-network:
         aliases:
-          - person-agenteteste02
-
-  agentetestematriz092026:
-    image: nexus-agentetestematriz092026
-    container_name: person-agentetestematriz092026
-    labels:
-      - nexus.kind=agent
-      - nexus.domain=onboarding
-      - nexus.agent_class=person
-      - nexus.agent_name=agentetestematriz092026
-      - nexus.operator=delphus
-    ports:
-      - "5901:5901"
-    environment:
-      - LITELLM_URL=http://host.docker.internal:11434
-      - OBSIDIAN_VAULT_PATH=/vault
-      - OLLAMA_HOST=http://host.docker.internal:11434
-      - QDRANT_HOST=http://qdrant:6333
-      - REDIS_HOST=redis
-      - WORLD_HTTP_URL=http://nexus-world:8200
-    restart: unless-stopped
-    networks:
-      nexus-network:
-        aliases:
-          - person-agentetestematriz092026
+          - person-aurorapessoaqa0604
 
   calculadora:
     image: nexus-calculadora
@@ -96,6 +96,57 @@ services:
       nexus-network:
         aliases:
           - program-calculadora
+
+  cronista:
+    image: nexus-cronista
+    container_name: program-cronista
+    labels:
+      - nexus.kind=agent
+      - nexus.domain=onboarding
+      - nexus.agent_class=program
+      - nexus.agent_name=cronista
+      - nexus.operator=delphus
+    ports:
+      - "8200:8200"
+    environment:
+      - LITELLM_URL=http://host.docker.internal:11434
+      - OBSIDIAN_VAULT_PATH=/vault
+      - OLLAMA_HOST=http://host.docker.internal:11434
+      - QDRANT_HOST=http://qdrant:6333
+      - REDIS_HOST=redis
+      - WORLD_HTTP_URL=http://nexus-world:8200
+    restart: unless-stopped
+    networks:
+      nexus-network:
+        aliases:
+          - program-cronista
+
+  tracelangfusepessoa0604:
+    image: nexus-tracelangfusepessoa0604
+    container_name: person-tracelangfusepessoa0604
+    labels:
+      - nexus.kind=agent
+      - nexus.domain=onboarding
+      - nexus.agent_class=person
+      - nexus.agent_name=tracelangfusepessoa0604
+      - nexus.operator=delphus
+    ports:
+      - "5004:5004"
+    environment:
+      - LANGFUSE_HOST=http://nexus-langfuse:3000
+      - LANGFUSE_PUBLIC_KEY=pk-lf-62a59253-5105-4541-9654-88e02abf52b9
+      - LANGFUSE_SECRET_KEY=sk-lf-0a829c99-5fac-4698-99b7-849af3b51a63
+      - LITELLM_URL=http://host.docker.internal:11434
+      - OBSIDIAN_VAULT_PATH=/vault
+      - OLLAMA_HOST=http://host.docker.internal:11434
+      - QDRANT_HOST=http://qdrant:6333
+      - REDIS_HOST=redis
+      - WORLD_HTTP_URL=http://nexus-world:8200
+    restart: unless-stopped
+    networks:
+      nexus-network:
+        aliases:
+          - person-tracelangfusepessoa0604
 
 networks:
   nexus-network:

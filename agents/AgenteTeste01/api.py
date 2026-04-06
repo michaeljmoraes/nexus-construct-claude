@@ -37,6 +37,11 @@ if not logging.getLogger().handlers:
     )
 logger = logging.getLogger("AgenteTeste01.api")
 logger.propagate = False
+logger.setLevel(os.getenv("NEXUS_LOG_LEVEL", "INFO"))
+if not logger.handlers:
+    _handler = logging.StreamHandler()
+    _handler.setFormatter(logging.Formatter("%(asctime)s [%(name)s] %(levelname)s: %(message)s"))
+    logger.addHandler(_handler)
 
 dna: dict[str, Any] = {}
 cpf_instance: CPF | None = None
@@ -47,6 +52,7 @@ ultima_execucao: dict[str, Any] = {}
 
 DISC_PATH = Path(__file__).parent / "disc.yaml"
 PLAYBOOK_PATH = Path(__file__).parent / "playbook_local.yaml"
+FORCE_COGNITIVE_MODE = os.getenv("NEXUS_FORCE_COGNITIVE_MISSIONS", "true").strip().lower() in {"1", "true", "yes", "on"}
 
 
 def _log_moldura(etapa: str, itens: list[str]) -> None:
@@ -134,6 +140,14 @@ def _normalize(texto: str) -> str:
 
 
 def _classificar_missao(descricao: str) -> dict[str, Any]:
+    if FORCE_COGNITIVE_MODE:
+        return {
+            "mission_class": "cognitiva",
+            "llm_required": False,
+            "confidence": 1.0,
+            "reason_codes": ["feature_flag:nexus_force_cognitive_missions"],
+        }
+
     texto = _normalize((descricao or "").strip())
     if not texto:
         return {
@@ -167,6 +181,9 @@ def _classificar_missao(descricao: str) -> dict[str, Any]:
 
 
 def _workflow_candidates(descricao: str) -> list[str]:
+    if FORCE_COGNITIVE_MODE:
+        return []
+
     texto = _normalize(descricao)
     candidatos: list[str] = []
     for classe, dados in (playbook_local.get("rotinas", {}) or {}).items():
@@ -221,6 +238,27 @@ def _resposta_fastpath(descricao: str) -> str:
     return "Missão determinística concluída via fast-path operacional."
 
 
+def _resumo_missao(texto: str, max_chars: int = 120) -> str:
+    resumo = " ".join((texto or "").split())
+    if len(resumo) <= max_chars:
+        return resumo
+    return f"{resumo[:max_chars - 3]}..."
+
+
+def _log_missao_inicio(api_id: str) -> None:
+    logger.info("=============================================================")
+    logger.info("🚀 INICIO DA MISSAO")
+    logger.info("=============================================================")
+    logger.info("[API-AgenteTeste01] [TRACE] api_id=%s", api_id)
+
+
+def _log_missao_fim(api_id: str) -> None:
+    logger.info("=============================================================")
+    logger.info("🏁 FIM DA MISSAO")
+    logger.info("=============================================================")
+    logger.info("[API-AgenteTeste01] [TRACE] api_id=%s", api_id)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     global dna, cpf_instance, qdrant_client, disco_proposito, playbook_local
@@ -234,6 +272,9 @@ async def lifespan(app: FastAPI):
             "✅ Iniciando CPF e memória",
         ],
     )
+    logger.info("=============================================================")
+    logger.info("🟦 NEXUS AGENT INICIALIZANDO: AgenteTeste01")
+    logger.info("=============================================================")
 
     dna_path = Path(__file__).parent / "dna.yaml"
     with open(dna_path, "r", encoding="utf-8") as f:
@@ -254,6 +295,10 @@ async def lifespan(app: FastAPI):
         langfuse = Langfuse(public_key=pk, secret_key=sk, host=host)
 
     cpf_instance = CPF(dna, qdrant_client, langfuse)
+    logger.info("[system.init] ✓ DNA Lab: Calibrado (pessoa)")
+    logger.info("[system.init] ✓ Disco: Mapeado (%s)", DISC_PATH.as_posix())
+    logger.info("[system.init] ✓ Qdrant: Conectado")
+    logger.info("[system.init] ✓ CPF: Runtime ativo")
     _log_moldura(
         "✅ AgenteTeste01 pronto",
         [
@@ -261,6 +306,9 @@ async def lifespan(app: FastAPI):
             "📈 Telemetria operacional ativa",
         ],
     )
+    logger.info("=============================================================")
+    logger.info("🟦 AGENTE ATIVO E VIGILANTE")
+    logger.info("=============================================================")
 
     yield
 
@@ -322,6 +370,19 @@ async def receber_missao(req: MissaoRequest):
     workflow_candidates = _workflow_candidates(descricao)
     mission_class = classificacao.get("mission_class", "ambigua")
     pipeline = "fast-path" if mission_class == "deterministica" else "cpf-completo"
+    _log_missao_inicio(missao_id)
+    logger.info(
+        "[API-AgenteTeste01] [REQ] api_id=%s classe=%s pipeline=%s prioridade=%s missao=\"%s\"",
+        missao_id,
+        mission_class,
+        pipeline,
+        req.prioridade or "n/a",
+        " ".join((descricao or "").split())[:240],
+    )
+    logger.info("[MISSION.TEXT] MISSAO_INTEGRAL_BEGIN")
+    for linha in descricao.splitlines() or [descricao]:
+        logger.info(linha)
+    logger.info("[MISSION.TEXT] MISSAO_INTEGRAL_END")
 
     if mission_class == "deterministica":
         tempo_total_ms = int((datetime.now() - tempo_inicio).total_seconds() * 1000)
@@ -338,7 +399,16 @@ async def receber_missao(req: MissaoRequest):
             "ciclos_consumidos": 0,
             "legado_score": dna.get("legado_score", 0.0),
         }
+        logger.info(
+            "[API-AgenteTeste01] [DONE] api_id=%s pipeline=%s tempo_ms=%s tokens=%s resposta=\"%s\"",
+            missao_id,
+            pipeline,
+            tempo_total_ms,
+            0,
+            _resumo_missao(_resposta_fastpath(descricao)),
+        )
         _registrar_ultima_execucao(payload)
+        _log_missao_fim(missao_id)
         return JSONResponse(payload)
 
     try:
@@ -377,7 +447,17 @@ async def receber_missao(req: MissaoRequest):
         "tempo_total_ms": tempo_total_ms,
         "legado_score": dna.get("legado_score", 0.0),
     }
+    logger.info(
+        "[API-AgenteTeste01] [DONE] api_id=%s pipeline=%s tempo_ms=%s tokens=%s nas=%s cpf_id=%s",
+        missao_id,
+        pipeline,
+        tempo_total_ms,
+        tokens_total,
+        ",".join(payload.get("neuro_ativos", [])) if payload.get("neuro_ativos") else "nenhum",
+        resultado.get("cpf_id", "n/a"),
+    )
     _registrar_ultima_execucao(payload)
+    _log_missao_fim(missao_id)
     return JSONResponse(payload)
 
 

@@ -56,6 +56,7 @@ log_template_runtime: dict[str, Any] = {}
 
 DISC_PATH = Path(__file__).parent / "disc.yaml"
 PLAYBOOK_PATH = Path(__file__).parent / "playbook_local.yaml"
+FORCE_COGNITIVE_MODE = os.getenv("NEXUS_FORCE_COGNITIVE_MISSIONS", "true").strip().lower() in {"1", "true", "yes", "on"}
 LOG_TEMPLATE_PATH = Path(__file__).parent / "log_template.yaml"
 LOG_TEMPLATE_VOLUME_RELATIVE = Path("nexus") / "log_templates" / "calculadora.yaml"
 
@@ -342,6 +343,14 @@ def _avaliar_operacoes_matematicas(descricao: str) -> list[str]:
 
 
 def _classificar_missao(descricao: str) -> dict[str, Any]:
+    if FORCE_COGNITIVE_MODE:
+        return {
+            "mission_class": "cognitiva",
+            "llm_required": False,
+            "confidence": 1.0,
+            "reason_codes": ["feature_flag:nexus_force_cognitive_missions"],
+        }
+
     texto = _normalize((descricao or "").strip())
     if not texto:
         return {
@@ -382,6 +391,9 @@ def _classificar_missao(descricao: str) -> dict[str, Any]:
 
 
 def _workflow_candidates(descricao: str) -> list[str]:
+    if FORCE_COGNITIVE_MODE:
+        return []
+
     texto = _normalize(descricao)
     candidatos: list[str] = []
     for classe, dados in (playbook_local.get("rotinas", {}) or {}).items():
@@ -530,9 +542,12 @@ async def lifespan(app: FastAPI):
     langfuse = None
     pk = os.getenv("LANGFUSE_PUBLIC_KEY", "")
     sk = os.getenv("LANGFUSE_SECRET_KEY", "")
-    host = os.getenv("LANGFUSE_HOST", "https://us.cloud.langfuse.com")
+    host = os.getenv("LANGFUSE_HOST", "http://nexus-langfuse:3000")
     if pk and sk:
         langfuse = Langfuse(public_key=pk, secret_key=sk, host=host)
+        logger.info("[system.init] ✓ Langfuse tracing ativo (%s)", host)
+    else:
+        logger.warning("[system.init] ⚠ Langfuse sem chaves - tracing desabilitado")
 
     cpf_instance = CPF(dna, qdrant_client, langfuse, log_template_runtime)
     _log_moldura(
@@ -591,6 +606,21 @@ async def get_ultima_execucao() -> dict[str, Any]:
         "status": "ok",
         "agente": "calculadora",
         "ultima_execucao": ultima_execucao,
+    }
+
+
+@app.post("/fila/limpar")
+async def limpar_fila(somente_criacao: bool = True) -> dict[str, Any]:
+    """Contrato padrão de limpeza de fila para programas sem fila pendente."""
+
+    escopo = "criacao_agente" if somente_criacao else "todas"
+    return {
+        "status": "ok",
+        "escopo": escopo,
+        "removidas": 0,
+        "fila_restante": 0,
+        "message": "Programa sem fila interna de missões pendentes.",
+        "timestamp": datetime.now().isoformat(),
     }
 
 

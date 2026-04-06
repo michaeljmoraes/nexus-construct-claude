@@ -15,22 +15,6 @@
     },
     "network": "nexus-network"
   },
-  "agentetestematriz092026": {
-    "service_name": "agentetestematriz092026",
-    "image": "nexus-agentetestematriz092026",
-    "container_name": "person-agentetestematriz092026",
-    "porta": 5901,
-    "tipo": "person",
-    "environment": {
-      "QDRANT_HOST": "http://qdrant:6333",
-      "REDIS_HOST": "redis",
-      "OLLAMA_HOST": "http://host.docker.internal:11434",
-      "LITELLM_URL": "http://host.docker.internal:11434",
-      "OBSIDIAN_VAULT_PATH": "/vault",
-      "WORLD_HTTP_URL": "http://nexus-world:8200"
-    },
-    "network": "nexus-network"
-  },
   "agenteteste01": {
     "service_name": "agenteteste01",
     "image": "nexus-agenteteste01",
@@ -47,10 +31,10 @@
     },
     "network": "nexus-network"
   },
-  "agenteteste02": {
-    "service_name": "agenteteste02",
-    "image": "nexus-agenteteste02",
-    "container_name": "person-agenteteste02",
+  "aurorapessoaqa0604": {
+    "service_name": "aurorapessoaqa0604",
+    "image": "nexus-aurorapessoaqa0604",
+    "container_name": "person-aurorapessoaqa0604",
     "porta": 5003,
     "tipo": "person",
     "environment": {
@@ -60,6 +44,57 @@
       "LITELLM_URL": "http://host.docker.internal:11434",
       "OBSIDIAN_VAULT_PATH": "/vault",
       "WORLD_HTTP_URL": "http://nexus-world:8200"
+    },
+    "network": "nexus-network"
+  },
+  "cronista": {
+    "service_name": "cronista",
+    "image": "nexus-cronista",
+    "container_name": "program-cronista",
+    "porta": 8200,
+    "tipo": "program",
+    "environment": {
+      "QDRANT_HOST": "http://qdrant:6333",
+      "REDIS_HOST": "redis",
+      "OLLAMA_HOST": "http://host.docker.internal:11434",
+      "LITELLM_URL": "http://host.docker.internal:11434",
+      "OBSIDIAN_VAULT_PATH": "/vault",
+      "WORLD_HTTP_URL": "http://nexus-world:8200"
+    },
+    "network": "nexus-network"
+  },
+  "auditorcontratosqa0604": {
+    "service_name": "auditorcontratosqa0604",
+    "image": "nexus-auditorcontratosqa0604",
+    "container_name": "program-auditorcontratosqa0604",
+    "porta": 9007,
+    "tipo": "program",
+    "environment": {
+      "QDRANT_HOST": "http://qdrant:6333",
+      "REDIS_HOST": "redis",
+      "OLLAMA_HOST": "http://host.docker.internal:11434",
+      "LITELLM_URL": "http://host.docker.internal:11434",
+      "OBSIDIAN_VAULT_PATH": "/vault",
+      "WORLD_HTTP_URL": "http://nexus-world:8200"
+    },
+    "network": "nexus-network"
+  },
+  "tracelangfusepessoa0604": {
+    "service_name": "tracelangfusepessoa0604",
+    "image": "nexus-tracelangfusepessoa0604",
+    "container_name": "person-tracelangfusepessoa0604",
+    "porta": 5004,
+    "tipo": "person",
+    "environment": {
+      "QDRANT_HOST": "http://qdrant:6333",
+      "REDIS_HOST": "redis",
+      "OLLAMA_HOST": "http://host.docker.internal:11434",
+      "LITELLM_URL": "http://host.docker.internal:11434",
+      "OBSIDIAN_VAULT_PATH": "/vault",
+      "WORLD_HTTP_URL": "http://nexus-world:8200",
+      "LANGFUSE_HOST": "http://nexus-langfuse:3000",
+      "LANGFUSE_PUBLIC_KEY": "pk-lf-62a59253-5105-4541-9654-88e02abf52b9",
+      "LANGFUSE_SECRET_KEY": "sk-lf-0a829c99-5fac-4698-99b7-849af3b51a63"
     },
     "network": "nexus-network"
   }

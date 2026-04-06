@@ -83,6 +83,7 @@ _missao_lock = asyncio.Lock()
 
 DISC_PATH = Path(__file__).parent / "disc.yaml"
 PLAYBOOK_PATH = Path(__file__).parent / "playbook_local.yaml"
+FORCE_COGNITIVE_MODE = os.getenv("NEXUS_FORCE_COGNITIVE_MISSIONS", "true").strip().lower() in {"1", "true", "yes", "on"}
 
 
 class MissaoRequest(BaseModel):
@@ -199,6 +200,14 @@ def _carregar_yaml_com_autoheal(path: Path, fallback: dict[str, Any]) -> dict[st
 
 
 def _classificar_missao(descricao: str) -> dict[str, Any]:
+    if FORCE_COGNITIVE_MODE:
+        return {
+            "mission_class": "cognitiva",
+            "llm_required": False,
+            "confidence": 1.0,
+            "reason_codes": ["feature_flag:nexus_force_cognitive_missions"],
+        }
+
     texto = (descricao or "").strip().lower()
     if not texto:
         return {
@@ -234,6 +243,9 @@ def _classificar_missao(descricao: str) -> dict[str, Any]:
 
 
 def _workflow_candidates(descricao: str) -> list[str]:
+    if FORCE_COGNITIVE_MODE:
+        return []
+
     texto = (descricao or "").lower()
     candidatos: list[str] = []
     for classe, dados in (playbook_local.get("rotinas", {}) or {}).items():
@@ -268,17 +280,33 @@ def _extrair_nome_programa(texto: str) -> str:
         return "calculadora"
 
     padroes = [
+        r"(?:agente\s+)?programa\s+chamad[oa]\s+([a-zA-Z0-9_-]+)",
         r"chamado\s+([a-zA-Z0-9_-]+)",
         r"nome\s*[:=]\s*([a-zA-Z0-9_-]+)",
+        r"programa\s+de\s+sistema\s+([a-zA-Z0-9_-]+)",
         r"programa\s+([a-zA-Z0-9_-]+)",
+        r"agente\s+programa\s+([a-zA-Z0-9_-]+)",
     ]
-    stopwords = {"de", "do", "da", "um", "uma", "novo", "nova", "sistema"}
+    stopwords = {"de", "do", "da", "um", "uma", "novo", "nova", "sistema", "programa", "agente"}
     for padrao in padroes:
         match = re.search(padrao, base, flags=re.IGNORECASE)
         if match:
             nome = match.group(1).strip().lower()
             if nome and nome not in stopwords:
                 return nome
+
+    # Mapeia intenção funcional para programa canônico quando não houver nome explícito.
+    mapa_intencao = [
+        (r"\btraduz(?:ir|ao|a|or)?\b|\btradutor\b", "tradutor"),
+        (r"\bpesquis(?:a|ar|ador)?\b", "pesquisador"),
+        (r"\barbitr(?:o|agem|ar)?\b", "arbitro"),
+        (r"\bcron(?:ica|ica|ista|ologia)?\b", "cronista"),
+        (r"\bcontab(?:il|ilidade|ilizar)?\b|\bcontador\b", "contador"),
+        (r"\bmatemat(?:ica|ico)?\b|\bsoma\b|\bsubtr(?:acao|air)?\b|\bmultiplic(?:acao|ar)?\b|\bdivis(?:ao|ao|ao)?\b", "calculadora"),
+    ]
+    for padrao, nome_programa in mapa_intencao:
+        if re.search(padrao, base_norm, flags=re.IGNORECASE):
+            return nome_programa
 
     return "programa_novo"
 
@@ -501,9 +529,12 @@ async def lifespan(app: FastAPI):
     langfuse = None
     pk = os.getenv("LANGFUSE_PUBLIC_KEY", "")
     sk = os.getenv("LANGFUSE_SECRET_KEY", "")
-    host = os.getenv("LANGFUSE_HOST", "https://us.cloud.langfuse.com")
+    host = os.getenv("LANGFUSE_HOST", "http://nexus-langfuse:3000")
     if pk and sk:
         langfuse = Langfuse(public_key=pk, secret_key=sk, host=host)
+        logger.info("[system.init] ✓ Langfuse tracing ativo (%s)", host)
+    else:
+        logger.warning("[system.init] ⚠ Langfuse sem chaves - tracing desabilitado")
 
     cpf_instance = CPF(dna, qdrant_client, langfuse)
     logger.info("[system.init] ✓ DNA Lab: Calibrado (cosmologia_nucleo)")

@@ -113,6 +113,7 @@ _MISSOES_PATH = Path(__file__).parent / "missoes_log.json"
 _DEFAULT_INTERVAL = 1800
 _ZELADOR_CACHE_TTL = int(os.getenv("FLYNN_ZELADOR_CACHE_TTL", "15"))
 _HEALTH_CACHE_TTL = int(os.getenv("FLYNN_HEALTH_CACHE_TTL", "30"))
+FORCE_COGNITIVE_MODE = os.getenv("NEXUS_FORCE_COGNITIVE_MISSIONS", "true").strip().lower() in {"1", "true", "yes", "on"}
 _zelador_cache_payload: dict = {}
 _zelador_cache_ts: float = 0.0
 _health_cache_payload: dict = {}
@@ -164,6 +165,21 @@ def _texto_indica_criacao_agente(texto: str) -> bool:
     if not texto_norm:
         return False
     return any(gatilho in texto_norm for gatilho in CREATE_AGENT_INTENT_PHRASES)
+
+
+def _fila_item_eh_criacao_agente(item: dict[str, Any]) -> bool:
+    """Detect whether a queued mission is related to agent creation."""
+
+    descricao = str(item.get("descricao", ""))
+    tipo_acao = str(item.get("tipo_acao", ""))
+    destino = str(item.get("destino", ""))
+
+    return (
+        _texto_indica_criacao_agente(descricao)
+        or "criar" in _normalizar_texto(tipo_acao)
+        or "arquiteto" in _normalizar_texto(destino)
+        or "dem" in _normalizar_texto(destino)
+    )
 
 
 def _default_cpf_keyword_catalog() -> dict:
@@ -530,8 +546,22 @@ class MissionClassification:
 _cpf_keywords_catalog: dict = _inicializar_keywords_catalog()
 
 
+def _forced_cognitive_classification(reason: str = "feature_flag:nexus_force_cognitive_missions") -> MissionClassification:
+    return MissionClassification(
+        mission_class="cognitiva",
+        llm_required=False,
+        required_neurons=["na1", "na2", "na3", "na4", "na6"],
+        confidence=1.0,
+        score=999,
+        reason_codes=[reason],
+    )
+
+
 def _classificar_missao_llm(missao: str) -> MissionClassification:
     """Classifica a missão com base na base de keywords do CPF."""
+    if FORCE_COGNITIVE_MODE:
+        return _forced_cognitive_classification()
+
     texto = (missao or "").strip()
     texto_lower = texto.lower()
     reason_codes: list[str] = []
@@ -670,6 +700,9 @@ def _classificar_missao_llm(missao: str) -> MissionClassification:
 
 async def _classificar_missao_com_fallback(missao: str) -> MissionClassification:
     """Classifica via keywords e usa DeepSeek como fallback quando necessário."""
+    if FORCE_COGNITIVE_MODE:
+        return _forced_cognitive_classification()
+
     classificacao = _classificar_missao_llm(missao)
     if not classificacao.llm_required:
         return classificacao
@@ -1246,6 +1279,10 @@ def _deve_criar_agente(missao: str, resposta: str) -> bool:
     if _missao_observabilidade(texto_missao):
         return False
 
+    # "programa" tem precedencia sobre "agente" em frases mistas.
+    if _deve_criar_programa(missao, resposta):
+        return False
+
     return _texto_indica_criacao_agente(texto)
 
 
@@ -1531,16 +1568,53 @@ def _extrair_porta(texto: str, padrao: int = 0) -> int:
     return padrao
 
 
-def _montar_payload_criacao(missao: str, resposta: str) -> dict:
-    import re
+def _extrair_nome_agente_pessoa(missao: str, resposta: str) -> str:
+    """Extrai nome do agente pessoa a partir de padrões linguísticos comuns."""
 
     texto = f"{missao}\n{resposta}"
-    nome = "AgenteTeste"
+    if not texto.strip():
+        return "AgenteTeste"
 
-    match_nome = re.search(r"\b(agente(?:teste|test|dna)[a-z0-9_-]*)\b", texto, flags=re.IGNORECASE)
-    if match_nome:
-        raw_nome = match_nome.group(1)
-        nome = raw_nome[0].upper() + raw_nome[1:]
+    padroes = [
+        r"(?:agente\s+pessoa\s+)?chamad[oa]\s+([A-Za-z][A-Za-z0-9_-]{1,63})",
+        r"nome\s*[:=]\s*([A-Za-z][A-Za-z0-9_-]{1,63})",
+        r"agente\s+pessoa\s+([A-Za-z][A-Za-z0-9_-]{1,63})",
+        r"agente\s+([A-Za-z][A-Za-z0-9_-]{1,63})",
+    ]
+    stopwords = {
+        "de",
+        "do",
+        "da",
+        "um",
+        "uma",
+        "novo",
+        "nova",
+        "programa",
+        "sistema",
+        "teste",
+        "pessoa",
+    }
+
+    for padrao in padroes:
+        match = re.search(padrao, texto, flags=re.IGNORECASE)
+        if not match:
+            continue
+        nome = match.group(1).strip()
+        if not nome or nome.lower() in stopwords:
+            continue
+        return nome
+
+    match_nome_legado = re.search(r"\b(agente(?:teste|test|dna)[a-z0-9_-]*)\b", texto, flags=re.IGNORECASE)
+    if match_nome_legado:
+        raw_nome = match_nome_legado.group(1)
+        return raw_nome[0].upper() + raw_nome[1:]
+
+    return "AgenteTeste"
+
+
+def _montar_payload_criacao(missao: str, resposta: str) -> dict:
+    texto = f"{missao}\n{resposta}"
+    nome = _extrair_nome_agente_pessoa(missao, resposta)
 
     proposito = "Verificar integridade dos dados biológicos."
     for marcador in ["Missão:", "Missao:", "Objetivo:"]:
@@ -1696,7 +1770,7 @@ async def monitor_travamentos(
 async def classificar_missao(descricao: str):
     """Classifica deterministicamente se a missão exige LLM."""
     classificacao = await _classificar_missao_com_fallback(descricao)
-    workflow_candidates = [workflow_match_to_dict(match) for match in match_workflows(descricao, limit=5)]
+    workflow_candidates = [] if FORCE_COGNITIVE_MODE else [workflow_match_to_dict(match) for match in match_workflows(descricao, limit=5)]
     return JSONResponse(
         {
             "status": "ok",
@@ -1731,7 +1805,7 @@ async def listar_workflows(scope: str | None = None, workflow_class: str | None 
 async def procurar_workflows(descricao: str, limit: int = 5):
     """Retorna workflows candidatos a partir de texto livre."""
 
-    matches = [workflow_match_to_dict(match) for match in match_workflows(descricao, limit=limit)]
+    matches = [] if FORCE_COGNITIVE_MODE else [workflow_match_to_dict(match) for match in match_workflows(descricao, limit=limit)]
     return JSONResponse(
         {
             "status": "ok",
@@ -1898,10 +1972,26 @@ async def receber_missao(req: MissaoRequest):
                 script_conteudo=req.script_conteudo,
             )
 
+        if (
+            plano.tipo == "delegar"
+            and not req.destino
+            and criar_programa_detectado
+            and plano.destino == "arquiteto"
+        ):
+            plano = ActionPlan(
+                tipo="delegar",
+                destino="dem",
+                motivo="intenção de programa detectada com precedência sobre rota de agente",
+            )
+
         acao_executada = None
         if req.auto_executar is not False:
             if plano.tipo == "delegar" and plano.destino:
-                if plano.destino == "arquiteto" and _deve_criar_agente(req.descricao, resultado.get("resposta", "")):
+                if (
+                    plano.destino == "arquiteto"
+                    and _deve_criar_agente(req.descricao, resultado.get("resposta", ""))
+                    and not _deve_criar_programa(req.descricao, resultado.get("resposta", ""))
+                ):
                     try:
                         checklist = await _executar_checklist_cli(
                             modo="criacao",
@@ -2254,6 +2344,38 @@ async def limpar_missoes():
         "message": "Histórico de missões limpo.",
         "timestamp": datetime.now().isoformat(),
     })
+
+
+@app.post("/fila/limpar")
+async def limpar_fila(somente_criacao: bool = True):
+    """Limpa a fila de missões pendentes, com opção de focar apenas criação de agentes."""
+
+    global _fila_missoes
+    lock = _lock_missao or asyncio.Lock()
+
+    async with lock:
+        antes = len(_fila_missoes)
+        if somente_criacao:
+            pendentes = [item for item in _fila_missoes if not _fila_item_eh_criacao_agente(item)]
+            removidas = antes - len(pendentes)
+            _fila_missoes = pendentes
+        else:
+            removidas = antes
+            _fila_missoes = []
+
+    escopo = "criacao_agente" if somente_criacao else "todas"
+    _log_atividade(f"Fila limpa por Delphus: removidas={removidas}, escopo={escopo}.")
+
+    return JSONResponse(
+        {
+            "status": "ok",
+            "escopo": escopo,
+            "removidas": removidas,
+            "fila_restante": len(_fila_missoes),
+            "missao_em_execucao": _missao_em_execucao,
+            "timestamp": datetime.now().isoformat(),
+        }
+    )
 
 
 @app.get("/neuronios/feed")

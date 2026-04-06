@@ -49,6 +49,7 @@ ultima_execucao: dict[str, Any] = {}
 
 DISC_PATH = Path(__file__).parent / "disc.yaml"
 PLAYBOOK_PATH = Path(__file__).parent / "playbook_local.yaml"
+FORCE_COGNITIVE_MODE = os.getenv("NEXUS_FORCE_COGNITIVE_MISSIONS", "true").strip().lower() in {"1", "true", "yes", "on"}
 
 
 def _log_moldura(etapa: str, itens: list[str]) -> None:
@@ -134,6 +135,14 @@ def _normalize(texto: str) -> str:
 
 
 def _classificar_missao(descricao: str) -> dict[str, Any]:
+    if FORCE_COGNITIVE_MODE:
+        return {
+            "mission_class": "cognitiva",
+            "llm_required": False,
+            "confidence": 1.0,
+            "reason_codes": ["feature_flag:nexus_force_cognitive_missions"],
+        }
+
     texto = _normalize(descricao.strip())
     if not texto:
         return {
@@ -167,6 +176,9 @@ def _classificar_missao(descricao: str) -> dict[str, Any]:
 
 
 def _workflow_candidates(descricao: str) -> list[str]:
+    if FORCE_COGNITIVE_MODE:
+        return []
+
     texto = _normalize(descricao)
     candidatos: list[str] = []
     for classe, dados in (playbook_local.get("rotinas", {}) or {}).items():
@@ -273,9 +285,12 @@ async def lifespan(app: FastAPI):
     langfuse = None
     pk = os.getenv("LANGFUSE_PUBLIC_KEY", "")
     sk = os.getenv("LANGFUSE_SECRET_KEY", "")
-    host = os.getenv("LANGFUSE_HOST", "https://us.cloud.langfuse.com")
+    host = os.getenv("LANGFUSE_HOST", "http://nexus-langfuse:3000")
     if pk and sk:
         langfuse = Langfuse(public_key=pk, secret_key=sk, host=host)
+        logger.info("[system.init] ✓ Langfuse tracing ativo (%s)", host)
+    else:
+        logger.warning("[system.init] ⚠ Langfuse sem chaves - tracing desabilitado")
 
     cpf_instance = CPF(dna, qdrant_client, langfuse)
     logger.info("[system.init] ✓ DNA Lab: Calibrado (pessoa)")
