@@ -45,10 +45,6 @@
   - `name: nexus-onboarding`
   - `nexus.agent_class=person`
   - `container_name` no padrão `person-*`
-- Validação end-to-end concluída com criação de `AgenteTeste13` via Flynn:
-  - container `person-agenteteste13` em `Up`
-  - `docker inspect` com `com.docker.compose.project=nexus-onboarding`
-  - `GET http://localhost:5013/health` retornando 200
 
 ### Atualização operacional (2026-04-03) — limpeza do onboarding 5000 + rebuild dos agentes ativos
 
@@ -162,6 +158,60 @@
   - `POST /missao` com `executar_async=true` retorna enfileiramento + `missao_id`;
   - `GET /missao/{missao_id}`, `GET /disc` e `GET /ultima-execucao` válidos em runtime;
   - resposta de missão com telemetria mínima (`tempo_total_ms`, `tokens_info`, `tokens_breakdown`, `classificacao`, `workflow_candidates`).
+
+### Atualização operacional (2026-04-04) — baseline aplicado na matriz de agente pessoa (Story)
+
+- `genysis-story` recebeu baseline operacional equivalente ao dos fundadores, incluindo:
+  - disco de propósito persistente em `agents/story/disc.yaml` com auto-heal de YAML inválido;
+  - playbook local em `agents/story/playbook_local.yaml` para classificação e seleção de pipeline;
+  - `POST /missao` com `missao_id`, classificação (`deterministica/cognitiva/ambigua`), `pipeline`, fast-path e telemetria mínima;
+  - auditoria em `GET /ultima-execucao` e consulta de disco em `GET /disc`.
+- O template canônico de novos agentes pessoa foi atualizado em `shared/arquiteto/templates/api.py.jinja2` para propagar esse baseline por padrão.
+
+### Atualização operacional (2026-04-04) — alinhamento da matriz de agente programa (escopo pertinente)
+
+- A matriz operacional de programas foi formalizada com itens pertinentes ao padrão:
+  - disco canônico persistido na origem e no Vault;
+  - continuidade operacional via middleware;
+  - `GET /health`, `GET /metricas` e `GET /disc` como contrato mínimo de governança;
+  - logs compactos e escopo operacional explícito.
+
+### Atualização operacional (2026-04-05) — contrato canônico de log de missão unificado (pessoa/programa/fundador)
+
+- O padrão visual e semântico de logging da Calculadora foi promovido para contrato canônico de missão entre classes de agente.
+- Envelope obrigatório de missão na camada API:
+  - `INICIO DA MISSAO`
+  - `[REQ]` com `api_id`, `classe`, `pipeline`, `prioridade`, `missao="..."` (texto integral normalizado da missão)
+  - bloco integral `[MISSION.TEXT] MISSAO_INTEGRAL_BEGIN/END`
+  - `[DONE]` com telemetria de execução
+  - `FIM DA MISSAO`
+- Camada CPF padronizada para agentes pessoa com bloco de entrada (`PORTAL DE ENTRADA DA MISSAO`), marcador de execução neural, marcador `[PARALLEL]` e `RESUMO DA MISSAO` com correlação de IDs.
+- Matriz de fundador atualizada para o mesmo contrato de envelope de missão no endpoint canônico `POST /missao`.
+
+### Atualização operacional (2026-04-05) — hardening de logging em runtime + alinhamento final ao padrão Calculadora
+
+- Correção aplicada nos agentes ativos para trocar definitivamente `missao_chars` por `missao="..."` no `[REQ]`.
+- Ajuste de runtime em loggers para garantir emissão consistente de `INFO` nos containers após rebuild.
+- Story e Researcher (CPF):
+  - inclusão explícita de `[PARALLEL]`;
+  - `tempo_ms` incluído na linha `[RESUMO]`.
+- Flynn (CPF/API):
+  - CPF passou a receber e registrar `api_id` e `pipeline`;
+  - inclusão de `[CPF-Flynn] [MISSAO]` e `[CPF-Flynn] [PARALLEL]`;
+  - `[RESUMO]` canônico com `cpf_id`, `api_id`, `classe`, `pipeline`, `nas`, `ciclos`, `tokens`, `tempo_ms`, `missao`;
+  - `[API-Flynn] [DONE]` inclui `cpf_id` para correlação ponta-a-ponta.
+- Deploy obrigatório executado após alteração de runtime:
+  - `docker compose -f infra/docker-compose.yml up -d --build`
+  - `docker compose -f infra/docker-compose-core-programs.yml up -d --build`
+- Validação pós-deploy confirmada em runtime com logs canônicos (startup + missão) para serviços críticos de referência.
+
+### Atualização operacional (2026-04-04) — baseline aplicado no person-researcher
+
+- `person-researcher` recebeu baseline operacional equivalente ao Story/fundadores, incluindo:
+  - disco de propósito persistente em `agents/researcher/disc.yaml` com auto-heal;
+  - playbook local em `agents/researcher/playbook_local.yaml` para classificação e pipeline;
+  - `POST /missao` com `missao_id`, classificação (`deterministica/cognitiva/ambigua`), `pipeline`, fast-path e telemetria mínima;
+  - auditoria em `GET /ultima-execucao` e consulta de disco em `GET /disc`.
 
 ### Checklist mínimo — agente pessoa
 

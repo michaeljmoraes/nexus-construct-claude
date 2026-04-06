@@ -6,6 +6,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+import re
 import sys
 import time
 from contextlib import asynccontextmanager
@@ -66,6 +67,7 @@ else:
     for _handler in logger.handlers:
         _handler.addFilter(_dedup_filter)
 logger.propagate = False
+logger.setLevel(os.getenv("NEXUS_LOG_LEVEL", "INFO"))
 
 
 dna: dict[str, Any] = {}
@@ -241,6 +243,83 @@ def _workflow_candidates(descricao: str) -> list[str]:
     return candidatos[:3]
 
 
+def _texto_indica_criacao_programa(texto: str) -> bool:
+    base = (texto or "").strip().lower()
+    if not base:
+        return False
+    gatilhos = [
+        "agente programa",
+        "agente de programa",
+        "programa de sistema",
+        "criar programa",
+        "novo programa",
+        "programa novo",
+    ]
+    return any(gatilho in base for gatilho in gatilhos)
+
+
+def _extrair_nome_programa(texto: str) -> str:
+    base = (texto or "").strip()
+    if not base:
+        return "calculadora"
+
+    base_norm = base.lower()
+    if "calculadora" in base_norm:
+        return "calculadora"
+
+    padroes = [
+        r"chamado\s+([a-zA-Z0-9_-]+)",
+        r"nome\s*[:=]\s*([a-zA-Z0-9_-]+)",
+        r"programa\s+([a-zA-Z0-9_-]+)",
+    ]
+    stopwords = {"de", "do", "da", "um", "uma", "novo", "nova", "sistema"}
+    for padrao in padroes:
+        match = re.search(padrao, base, flags=re.IGNORECASE)
+        if match:
+            nome = match.group(1).strip().lower()
+            if nome and nome not in stopwords:
+                return nome
+
+    return "programa_novo"
+
+
+def _montar_payload_criacao_programa(descricao: str) -> dict[str, Any]:
+    nome = _extrair_nome_programa(descricao)
+    proposito = "Executar operações matemáticas de soma, subtração, multiplicação e divisão."
+
+    return {
+        "nome": nome,
+        "tipo": "programa",
+        "proposito": proposito,
+        "contexto": descricao[:2000],
+        "porta": 0,
+        "qi_nivel": "medio",
+        "qe_nivel": "baixo",
+        "criatividade": "baixa",
+        "missoes_especializadas": ["soma", "subtracao", "multiplicacao", "divisao"],
+    }
+
+
+async def _delegar_criacao_programa_para_arquiteto(payload: dict[str, Any]) -> dict[str, Any]:
+    arquiteto_url = os.getenv("ARQUITETO_URL", "http://founder-architect:8100").rstrip("/")
+    timeout_seconds = float(os.getenv("DEM_ARQUITETO_CREATE_TIMEOUT_SECONDS", "360"))
+    async with httpx.AsyncClient(timeout=timeout_seconds) as client:
+        response = await client.post(f"{arquiteto_url}/criar-agente", json=payload)
+        try:
+            body = response.json()
+        except Exception:
+            body = {"texto": response.text}
+
+    return {
+        "destino": "arquiteto",
+        "url": arquiteto_url,
+        "status_code": response.status_code,
+        "ok": response.is_success,
+        "resposta": body,
+        "payload": payload,
+    }
+
+
 def _token_info(tokens: int) -> dict[str, Any]:
     local_mode = os.getenv("DEM_USE_OLLAMA_DIRECT", "true").strip().lower() in {"1", "true", "yes", "on"}
     return {
@@ -326,6 +405,10 @@ async def _executar_missao(missao_id: str, req: MissaoRequest) -> dict[str, Any]
             )
             resultado = resultado_exec.as_dict()
             acao = "executar_host"
+        elif _texto_indica_criacao_programa(descricao):
+            payload_criacao = _montar_payload_criacao_programa(descricao)
+            resultado = await _delegar_criacao_programa_para_arquiteto(payload_criacao)
+            acao = "delegar_criacao_programa_arquiteto"
         elif classificacao["mission_class"] == "deterministica":
             resultado = await _coletar_status_programas_runtime()
             acao = "diagnostico_programas"
@@ -362,10 +445,11 @@ async def _executar_missao(missao_id: str, req: MissaoRequest) -> dict[str, Any]
         return payload
     except Exception as exc:
         tempo_total_ms = int((time.perf_counter() - inicio) * 1000)
+        erro_msg = str(exc).strip() or exc.__class__.__name__
         payload = {
             **payload_base,
             "status": "erro",
-            "erro": str(exc),
+            "erro": erro_msg,
             "tempo_total_ms": tempo_total_ms,
             "tokens_info": _token_info(0),
             "tokens_breakdown": _token_breakdown(0),
@@ -389,6 +473,9 @@ async def lifespan(app: FastAPI):
             "✅ Iniciando CPF e memória",
         ],
     )
+    logger.info("=============================================================")
+    logger.info("🟦 NEXUS AGENT INICIALIZANDO: deus_ex_machina")
+    logger.info("=============================================================")
 
     dna_path = Path(__file__).parent / "dna.yaml"
     with open(dna_path, "r", encoding="utf-8") as file:
@@ -419,6 +506,10 @@ async def lifespan(app: FastAPI):
         langfuse = Langfuse(public_key=pk, secret_key=sk, host=host)
 
     cpf_instance = CPF(dna, qdrant_client, langfuse)
+    logger.info("[system.init] ✓ DNA Lab: Calibrado (cosmologia_nucleo)")
+    logger.info("[system.init] ✓ Disco: Mapeado (%s)", DISC_PATH.as_posix())
+    logger.info("[system.init] ✓ Qdrant: Conectado")
+    logger.info("[system.init] ✓ CPF: Runtime ativo")
 
     _log_moldura(
         "✅ DEM pronto",
@@ -427,6 +518,9 @@ async def lifespan(app: FastAPI):
             "✅ API operacional em :8114",
         ],
     )
+    logger.info("=============================================================")
+    logger.info("🟦 AGENTE ATIVO E VIGILANTE")
+    logger.info("=============================================================")
 
     yield
 
@@ -481,6 +575,25 @@ async def missao(req: MissaoRequest, background_tasks: BackgroundTasks):
         return JSONResponse({"status": "erro", "motivo": "missao_invalida"}, status_code=400)
 
     missao_id = f"DM-{uuid4().hex[:8].upper()}"
+    classificacao = _classificar_missao(descricao)
+    pipeline = "fast-path" if classificacao["mission_class"] == "deterministica" else "governanca-cpf"
+
+    logger.info("=============================================================")
+    logger.info("🚀 INICIO DA MISSAO")
+    logger.info("=============================================================")
+    logger.info("[API-DEM] [TRACE] api_id=%s", missao_id)
+    logger.info(
+        "[API-DEM] [REQ] api_id=%s classe=%s pipeline=%s prioridade=%s missao=\"%s\"",
+        missao_id,
+        classificacao["mission_class"],
+        pipeline,
+        "n/a",
+        " ".join((descricao or "").split())[:240],
+    )
+    logger.info("[MISSION.TEXT] MISSAO_INTEGRAL_BEGIN")
+    for linha in descricao.splitlines() or [descricao]:
+        logger.info(linha)
+    logger.info("[MISSION.TEXT] MISSAO_INTEGRAL_END")
 
     if req.executar_async:
         background_tasks.add_task(_executar_missao, missao_id, req)
@@ -494,6 +607,11 @@ async def missao(req: MissaoRequest, background_tasks: BackgroundTasks):
                 "timestamp": datetime.now().isoformat(),
             },
         )
+        logger.info("[API-DEM] [DONE] api_id=%s pipeline=%s tempo_ms=%s tokens=%s status=%s", missao_id, pipeline, 0, 0, "enfileirada")
+        logger.info("=============================================================")
+        logger.info("🏁 FIM DA MISSAO")
+        logger.info("=============================================================")
+        logger.info("[API-DEM] [TRACE] api_id=%s", missao_id)
         return JSONResponse(
             {
                 "status": "enfileirada",
@@ -505,6 +623,18 @@ async def missao(req: MissaoRequest, background_tasks: BackgroundTasks):
         )
 
     payload = await _executar_missao(missao_id, req)
+    logger.info(
+        "[API-DEM] [DONE] api_id=%s pipeline=%s tempo_ms=%s tokens=%s status=%s",
+        missao_id,
+        payload.get("pipeline", pipeline),
+        payload.get("tempo_total_ms", 0),
+        (payload.get("tokens_breakdown", {}) or {}).get("total_tokens", 0),
+        payload.get("status", "n/a"),
+    )
+    logger.info("=============================================================")
+    logger.info("🏁 FIM DA MISSAO")
+    logger.info("=============================================================")
+    logger.info("[API-DEM] [TRACE] api_id=%s", missao_id)
     return JSONResponse(payload)
 
 

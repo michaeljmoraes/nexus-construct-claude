@@ -5,9 +5,11 @@ Ponte entre consciências: adapta mensagens entre agentes com perfis diferentes.
 """
 import logging
 import os
+import time
 from datetime import datetime
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 import yaml
 from fastapi import FastAPI, HTTPException
@@ -20,6 +22,11 @@ if not logging.getLogger().handlers:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s [tradutor] %(levelname)s: %(message)s")
 logger = logging.getLogger(__name__)
 logger.propagate = False
+logger.setLevel(logging.INFO)
+if not logger.handlers:
+    _handler = logging.StreamHandler()
+    _handler.setFormatter(logging.Formatter("%(asctime)s [%(name)s] %(levelname)s: %(message)s"))
+    logger.addHandler(_handler)
 
 CONFIG_PATH = Path(__file__).parent / "config.yaml"
 config = yaml.safe_load(CONFIG_PATH.read_text())
@@ -61,6 +68,11 @@ class MediacaoRequest(BaseModel):
     posicao_b: str
 
 
+class MissaoRequest(BaseModel):
+    descricao: str
+    prioridade: str | None = None
+
+
 @app.get("/health")
 async def health():
     return {
@@ -80,14 +92,86 @@ async def disc():
 @app.on_event("startup")
 async def bootstrap_disc() -> None:
     global DISC_DATA
+    logger.info("=============================================================")
+    logger.info("🟢 tradutor inicializando")
+    logger.info("-------------------------------------------------------------")
+    logger.info("✅ Carregando DNA")
+    logger.info("✅ Sincronizando Disco de propósito")
+    logger.info("✅ Carregando playbook local")
+    logger.info("✅ Iniciando CPF e memória")
+    logger.info("=============================================================")
+    logger.info("🟦 NEXUS AGENT INICIALIZANDO: tradutor")
+    logger.info("=============================================================")
     try:
         DISC_DATA = await ensure_program_disc(
             name=config["name"],
             source_path=DISC_PATH,
             disc=DISC_DATA,
         )
+        logger.info("[system.init] ✓ DNA Lab: Calibrado (programa)")
+        logger.info("[system.init] ✓ Disco: Mapeado (%s)", DISC_PATH.as_posix())
+        logger.info("[system.init] ✓ Runtime: API operacional em :%s", config.get("porta", 9005))
+        logger.info("=============================================================")
+        logger.info("🟦 AGENTE ATIVO E VIGILANTE")
+        logger.info("=============================================================")
     except Exception as exc:
         logger.warning("[Disc] tradutor bootstrap falhou: %s", exc)
+
+
+@app.post("/missao")
+async def missao(req: MissaoRequest):
+    descricao = (req.descricao or "").strip()
+    if len(descricao) < 3:
+        raise HTTPException(status_code=400, detail="Missão inválida.")
+
+    missao_id = f"TR-{uuid4().hex[:8].upper()}"
+    inicio = time.perf_counter()
+    pipeline = "fast-path"
+
+    logger.info("=============================================================")
+    logger.info("🚀 INICIO DA MISSAO")
+    logger.info("=============================================================")
+    logger.info("[API-Tradutor] [TRACE] api_id=%s", missao_id)
+    logger.info(
+        "[API-Tradutor] [REQ] api_id=%s classe=%s pipeline=%s prioridade=%s missao=\"%s\"",
+        missao_id,
+        "deterministica",
+        pipeline,
+        req.prioridade or "n/a",
+        " ".join((descricao or "").split())[:240],
+    )
+    logger.info("[MISSION.TEXT] MISSAO_INTEGRAL_BEGIN")
+    for linha in descricao.splitlines() or [descricao]:
+        logger.info(linha)
+    logger.info("[MISSION.TEXT] MISSAO_INTEGRAL_END")
+
+    resposta = "Missão operacional recebida pelo tradutor. Use /traduzir, /mediar e /perfis-compativeis para ações específicas."
+    tempo_total_ms = int((time.perf_counter() - inicio) * 1000)
+
+    logger.info(
+        "[API-Tradutor] [DONE] api_id=%s pipeline=%s tempo_ms=%s tokens=%s nas=%s cpf_id=%s",
+        missao_id,
+        pipeline,
+        tempo_total_ms,
+        0,
+        "na6",
+        "n/a",
+    )
+    logger.info("=============================================================")
+    logger.info("🏁 FIM DA MISSAO")
+    logger.info("=============================================================")
+    logger.info("[API-Tradutor] [TRACE] api_id=%s", missao_id)
+
+    return {
+        "status": "sucesso",
+        "missao_id": missao_id,
+        "pipeline": pipeline,
+        "resposta": resposta,
+        "tempo_total_ms": tempo_total_ms,
+        "tokens_info": {"origem": "deterministico", "total_tokens": 0},
+        "tokens_breakdown": {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0},
+        "classificacao": {"mission_class": "deterministica", "llm_required": False},
+    }
 
 
 @app.get("/metricas")

@@ -5,6 +5,7 @@ Pipeline: na7 → na5 → na9 → [na2, na3, na4, na6] paralelo → na1 → pers
 import asyncio
 import logging
 import os
+from time import perf_counter
 from datetime import datetime
 from typing import TypedDict, Optional
 
@@ -22,6 +23,10 @@ logger = logging.getLogger(__name__)
 
 class AgentState(TypedDict):
     missao: str
+    api_id: str
+    cpf_id: str
+    pipeline: str
+    mission_class: str
     ciclos_restantes: int
     ciclos_totais: int
     modo_defensivo: bool
@@ -48,10 +53,18 @@ class CPF:
         self.qdrant = qdrant_client
         self.langfuse = langfuse
 
-        litellm_url = os.getenv("NEXUS_LITELLM_URL", os.getenv("LITELLM_URL", "http://host.docker.internal:11434"))
-        founder_key = os.getenv("NEXUS_FOUNDER_KEY", "")
+        use_ollama_direct = os.getenv("STORY_USE_OLLAMA_DIRECT", "true").strip().lower() in {"1", "true", "yes", "on"}
 
-        self.llm = AsyncOpenAI(api_key=founder_key, base_url=litellm_url)
+        if use_ollama_direct:
+            ollama_host = os.getenv("OLLAMA_HOST", "http://host.docker.internal:11434").rstrip("/")
+            base_url = f"{ollama_host}/v1"
+            api_key = os.getenv("OLLAMA_API_KEY", "ollama")
+        else:
+            litellm_url = os.getenv("NEXUS_LITELLM_URL", os.getenv("LITELLM_URL", "http://host.docker.internal:11434")).rstrip("/")
+            base_url = litellm_url if litellm_url.endswith("/v1") else f"{litellm_url}/v1"
+            api_key = os.getenv("NEXUS_FOUNDER_KEY", "")
+
+        self.llm = AsyncOpenAI(api_key=api_key, base_url=base_url)
         self.world = WorldBridge("story")
         self.graph = self._build_graph()
 
@@ -167,10 +180,21 @@ class CPF:
         na_count = len(state.get("na_ativos", []))
         return base + (na_count * 2)
 
-    async def executar(self, missao: str) -> dict:
+    async def executar(
+        self,
+        missao: str,
+        api_id: str = "n/a",
+        mission_class: str = "ambigua",
+        pipeline: str = "cpf-completo",
+    ) -> dict:
         """Executa a missão completa pelo pipeline LangGraph."""
+        mission_id = f"NX-{datetime.now().strftime('%Y%m%d%H%M%S')}"
         estado_inicial: AgentState = {
             "missao": missao,
+            "api_id": api_id,
+            "cpf_id": mission_id,
+            "pipeline": pipeline,
+            "mission_class": mission_class,
             "ciclos_restantes": self.dna.get("ciclos_restantes", 1000),
             "ciclos_totais": self.dna.get("ciclos_totais", 1000),
             "modo_defensivo": False,
@@ -189,16 +213,63 @@ class CPF:
             "tempo_inicio": datetime.now().isoformat(),
         }
 
+        logger.info("=============================================================")
+        logger.info("🟦 PORTAL DE ENTRADA DA MISSAO")
+        logger.info("-------------------------------------------------------------")
+        logger.info("[📩] MISSAO RECEBIDA [ID: %s]", mission_id)
+        logger.info(
+            "[CPF-Story] [MISSAO] cpf_id=%s api_id=%s classe=%s pipeline=%s",
+            mission_id,
+            api_id,
+            mission_class,
+            pipeline,
+        )
+        logger.info("=============================================================")
+        logger.info("-----------------------------------------------------------------------------------------------------")
+        logger.info("⚡ INICIO REAL DA EXECUCAO NEURAL")
+        logger.info("-----------------------------------------------------------------------------------------------------")
+        logger.info(
+            "[CPF-Story] [PARALLEL] cpf_id=%s api_id=%s iniciando NAs: NA2-Tecnico,NA3-Intuitivo,NA4-Emocional,NA6-Executor",
+            mission_id,
+            api_id,
+        )
+
+        inicio_execucao = perf_counter()
         await self.world.missao_iniciada(missao)
         resultado = await self.graph.ainvoke(estado_inicial)
+        tempo_total_ms = int((perf_counter() - inicio_execucao) * 1000)
+        logger.info("-----------------------------------------------------------------------------------------------------")
+        logger.info("✅ FIM DA EXECUCAO NEURAL")
+        logger.info("-----------------------------------------------------------------------------------------------------")
         ciclos_consumidos = self._calcular_ciclos(resultado)
+
+        logger.info("------------------------------------------------------------")
+        logger.info("📌 RESUMO DA MISSAO")
+        logger.info("------------------------------------------------------------")
+        logger.info(
+            "[CPF-Story] [RESUMO] cpf_id=%s api_id=%s classe=%s pipeline=%s nas=%s ciclos=%s tokens=%s tempo_ms=%s missao=\"%s\"",
+            mission_id,
+            api_id,
+            mission_class,
+            pipeline,
+            ",".join(resultado.get("na_ativos", [])) if resultado.get("na_ativos") else "nenhum",
+            ciclos_consumidos,
+            resultado.get("tokens_cpf", 0),
+            tempo_total_ms,
+            " ".join((missao or "").split())[:120],
+        )
+        logger.info("=============================================================")
+        logger.info("🏁 FIM DA MISSAO")
+        logger.info("=============================================================")
 
         return {
             "resposta": resultado.get("resposta", ""),
             "ciclos_consumidos": ciclos_consumidos,
             "na_ativos": resultado.get("na_ativos", []),
             "tokens_cpf": resultado.get("tokens_cpf", 0),
+            "tempo_total_ms": tempo_total_ms,
             "legado_delta": resultado.get("legado_delta", 0.0),
             "modo_defensivo": resultado.get("modo_defensivo", False),
             "erro": resultado.get("erro"),
+            "cpf_id": mission_id,
         }

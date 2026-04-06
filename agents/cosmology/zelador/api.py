@@ -39,6 +39,11 @@ if not logging.getLogger().handlers:
     )
 logger = logging.getLogger("zelador.api")
 logger.propagate = False
+logger.setLevel(os.getenv("NEXUS_LOG_LEVEL", "INFO"))
+if not logger.handlers:
+    _handler = logging.StreamHandler()
+    _handler.setFormatter(logging.Formatter("%(asctime)s [%(name)s] %(levelname)s: %(message)s"))
+    logger.addHandler(_handler)
 
 DISC_PATH = Path(__file__).parent / "disc.yaml"
 PLAYBOOK_PATH = Path(__file__).parent / "playbook_local.yaml"
@@ -373,8 +378,17 @@ async def lifespan(app: FastAPI):
             "✅ API operacional em :9002",
         ],
     )
+    logger.info("=============================================================")
+    logger.info("🟦 NEXUS AGENT INICIALIZANDO: zelador")
+    logger.info("=============================================================")
     disco_operacional = _carregar_yaml_com_autoheal(DISC_PATH, _default_disc())
     playbook_local = _carregar_yaml_com_autoheal(PLAYBOOK_PATH, _default_playbook())
+    logger.info("[system.init] ✓ Disco: Mapeado (%s)", DISC_PATH.as_posix())
+    logger.info("[system.init] ✓ Playbook: Carregado (%s)", PLAYBOOK_PATH.as_posix())
+    logger.info("[system.init] ✓ Runtime: Monitoramento ativo")
+    logger.info("=============================================================")
+    logger.info("🟦 AGENTE ATIVO E VIGILANTE")
+    logger.info("=============================================================")
     yield
     _log_moldura("🛑 Zelador encerrando", ["✅ Encerramento limpo"])
 
@@ -641,6 +655,25 @@ async def receber_missao(req: MissaoRequest, background_tasks: BackgroundTasks):
         return JSONResponse({"status": "erro", "motivo": "missao_invalida"}, status_code=400)
 
     missao_id = f"ZL-{uuid4().hex[:8].upper()}"
+    classificacao = _classificar_missao(descricao)
+    pipeline = "fast-path" if classificacao["mission_class"] == "deterministica" else "analise-controlada"
+
+    logger.info("=============================================================")
+    logger.info("🚀 INICIO DA MISSAO")
+    logger.info("=============================================================")
+    logger.info("[API-Zelador] [TRACE] api_id=%s", missao_id)
+    logger.info(
+        "[API-Zelador] [REQ] api_id=%s classe=%s pipeline=%s prioridade=%s missao=\"%s\"",
+        missao_id,
+        classificacao["mission_class"],
+        pipeline,
+        "n/a",
+        " ".join((descricao or "").split())[:240],
+    )
+    logger.info("[MISSION.TEXT] MISSAO_INTEGRAL_BEGIN")
+    for linha in descricao.splitlines() or [descricao]:
+        logger.info(linha)
+    logger.info("[MISSION.TEXT] MISSAO_INTEGRAL_END")
 
     if req.executar_async:
         background_tasks.add_task(_executar_missao, missao_id, req)
@@ -654,6 +687,11 @@ async def receber_missao(req: MissaoRequest, background_tasks: BackgroundTasks):
                 "timestamp": datetime.now().isoformat(),
             },
         )
+        logger.info("[API-Zelador] [DONE] api_id=%s pipeline=%s tempo_ms=%s tokens=%s status=%s", missao_id, pipeline, 0, 0, "enfileirada")
+        logger.info("=============================================================")
+        logger.info("🏁 FIM DA MISSAO")
+        logger.info("=============================================================")
+        logger.info("[API-Zelador] [TRACE] api_id=%s", missao_id)
         return JSONResponse(
             {
                 "status": "enfileirada",
@@ -665,6 +703,18 @@ async def receber_missao(req: MissaoRequest, background_tasks: BackgroundTasks):
         )
 
     payload = await _executar_missao(missao_id, req)
+    logger.info(
+        "[API-Zelador] [DONE] api_id=%s pipeline=%s tempo_ms=%s tokens=%s status=%s",
+        missao_id,
+        payload.get("pipeline", pipeline),
+        payload.get("tempo_total_ms", 0),
+        (payload.get("tokens_breakdown", {}) or {}).get("total_tokens", 0),
+        payload.get("status", "n/a"),
+    )
+    logger.info("=============================================================")
+    logger.info("🏁 FIM DA MISSAO")
+    logger.info("=============================================================")
+    logger.info("[API-Zelador] [TRACE] api_id=%s", missao_id)
     return JSONResponse(payload)
 
 

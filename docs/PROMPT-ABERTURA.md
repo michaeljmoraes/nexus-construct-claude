@@ -46,6 +46,9 @@ Regras críticas:
 - [ ] Telemetria mínima de missão presente no retorno: `tempo_total_ms`, `tokens_info`, `tokens_breakdown`, `classificacao`, `workflow_candidates`.
 - [ ] Retorno de execução real no `POST /missao` quando a missão for objetiva.
 - [ ] Suporte a polling e/ou auditoria da última execução quando houver modo assíncrono.
+- [ ] Envelope canônico de logs na API: `INICIO DA MISSAO` + `[TRACE]` + `[REQ]` com `missao="..."` + `[MISSION.TEXT]` + `[DONE]` + `FIM DA MISSAO`.
+- [ ] Em agentes com CPF: presença explícita de `[MISSAO]`, `INICIO REAL DA EXECUCAO NEURAL`, `[PARALLEL]`, `[RESUMO]` e `FIM DA MISSAO`.
+- [ ] Linha `[RESUMO]` do CPF com correlação completa: `cpf_id`, `api_id`, `classe`, `pipeline`, `nas`, `ciclos`, `tokens`, `tempo_ms`, `missao`.
 - [ ] Logs compactos, sem verborragia de NAs, com prefixos consistentes por camada (`api`, `cpf`, `NAx`).
 - [ ] Preferência por runtime local groundado antes de recorrer a LLM em health, observabilidade e diagnóstico simples.
 ```

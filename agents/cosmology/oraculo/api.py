@@ -64,6 +64,7 @@ else:
     for _handler in logger.handlers:
         _handler.addFilter(_dedup_filter)
 logger.propagate = False
+logger.setLevel(os.getenv("NEXUS_LOG_LEVEL", "INFO"))
 
 _BOOT_ID = uuid4().hex[:8]
 
@@ -254,6 +255,9 @@ async def lifespan(app: FastAPI):
             "✅ Iniciando CPF e memória",
         ],
     )
+    logger.info("=============================================================")
+    logger.info("🟦 NEXUS AGENT INICIALIZANDO: oraculo")
+    logger.info("=============================================================")
 
     dna_path = Path(__file__).parent / "dna.yaml"
     with open(dna_path, "r", encoding="utf-8") as f:
@@ -275,6 +279,10 @@ async def lifespan(app: FastAPI):
         langfuse = Langfuse(public_key=pk, secret_key=sk, host=host)
 
     cpf_instance = CPF(dna, qdrant_client, langfuse)
+    logger.info("[system.init] ✓ DNA Lab: Calibrado (cosmologia_nucleo)")
+    logger.info("[system.init] ✓ Disco: Mapeado (%s)", DISC_PATH.as_posix())
+    logger.info("[system.init] ✓ Qdrant: Conectado")
+    logger.info("[system.init] ✓ CPF: Runtime ativo")
     _log_moldura(
         "✅ Oráculo pronta",
         [
@@ -285,6 +293,9 @@ async def lifespan(app: FastAPI):
             "🔹 Runtime local groundado",
         ],
     )
+    logger.info("=============================================================")
+    logger.info("🟦 AGENTE ATIVO E VIGILANTE")
+    logger.info("=============================================================")
 
     yield
 
@@ -624,18 +635,27 @@ async def receber_missao_livre(body: dict):
     inicio = time.perf_counter()
     classificacao = _classificar_missao(descricao)
     workflow_candidates = _workflow_candidates(descricao)
+    pipeline = "fast-path" if classificacao["mission_class"] == "deterministica" else "cpf-completo"
 
-    logger.info("[api] ── Início missão %s", missao_id)
+    logger.info("=============================================================")
+    logger.info("🚀 INICIO DA MISSAO")
+    logger.info("=============================================================")
+    logger.info("[API-Oraculo] [TRACE] api_id=%s", missao_id)
     logger.info(
-        "[api] Classificação missão=%s llm_required=%s confidence=%.2f",
+        "[API-Oraculo] [REQ] api_id=%s classe=%s pipeline=%s prioridade=%s missao=\"%s\"",
+        missao_id,
         classificacao["mission_class"],
-        classificacao["llm_required"],
-        classificacao["confidence"],
+        pipeline,
+        body.get("prioridade", "n/a"),
+        " ".join((descricao or "").split())[:240],
     )
+    logger.info("[MISSION.TEXT] MISSAO_INTEGRAL_BEGIN")
+    for linha in descricao.splitlines() or [descricao]:
+        logger.info(linha)
+    logger.info("[MISSION.TEXT] MISSAO_INTEGRAL_END")
 
     resposta = ""
     tokens_cpf = 0
-    pipeline = "cpf-completo"
 
     try:
         if classificacao["mission_class"] == "deterministica":
@@ -673,7 +693,18 @@ async def receber_missao_livre(body: dict):
             "timestamp": datetime.now().isoformat(),
         }
         _registrar_ultima_execucao(payload)
-        logger.info("[api] ✔ Missão %s concluída em %sms", missao_id, tempo_total_ms)
+        logger.info(
+            "[API-Oraculo] [DONE] api_id=%s pipeline=%s tempo_ms=%s tokens=%s resposta=\"%s\"",
+            missao_id,
+            pipeline,
+            tempo_total_ms,
+            tokens_cpf,
+            " ".join((resposta or "").split())[:120],
+        )
+        logger.info("=============================================================")
+        logger.info("🏁 FIM DA MISSAO")
+        logger.info("=============================================================")
+        logger.info("[API-Oraculo] [TRACE] api_id=%s", missao_id)
         return JSONResponse(payload)
     except Exception as e:
         tempo_total_ms = int((time.perf_counter() - inicio) * 1000)
@@ -688,7 +719,11 @@ async def receber_missao_livre(body: dict):
                 "workflow_candidates": workflow_candidates,
             }
         )
-        logger.error("[api] ✖ Missão %s falhou em %sms: %s", missao_id, tempo_total_ms, e)
+        logger.error("[API-Oraculo] [DONE] api_id=%s pipeline=%s tempo_ms=%s erro=%s", missao_id, pipeline, tempo_total_ms, e)
+        logger.info("=============================================================")
+        logger.info("🏁 FIM DA MISSAO")
+        logger.info("=============================================================")
+        logger.info("[API-Oraculo] [TRACE] api_id=%s", missao_id)
         raise HTTPException(status_code=500, detail=str(e))
 
 

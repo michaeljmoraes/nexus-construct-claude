@@ -328,11 +328,22 @@ class CPF:
     async def executar(
         self,
         missao: str,
+        api_id: str = "n/a",
+        pipeline: str = "cpf-completo",
         required_neurons: Optional[list[str]] = None,
         mission_class: str = "",
         deterministic_fast_mode: bool = False,
     ) -> dict:
         """Executa missão completa pelo pipeline LangGraph de Flynn."""
+        mission_id = f"NX-{datetime.now().strftime('%Y%m%d%H%M%S')}"
+        logger.info("🟦 PORTAL DE ENTRADA DA MISSAO")
+        logger.info(
+            "[CPF-Flynn] [MISSAO] cpf_id=%s api_id=%s classe=%s pipeline=%s",
+            mission_id,
+            api_id,
+            mission_class or "ambigua",
+            pipeline,
+        )
         estado_inicial: AgentState = {
             "missao": missao,
             "ciclos_restantes": None,   # Flynn é imortal
@@ -394,9 +405,35 @@ class CPF:
             logger.info("[CPF-Flynn] 🧠 Pipeline Padrão: NA8→NA7→NA5→[NA2,NA3,NA4,NA6]→NA1")
         
         logger.info("[CPF-Flynn] ========================================================================")
+        logger.info("⚡ INICIO REAL DA EXECUCAO NEURAL")
+        logger.info(
+            "[CPF-Flynn] [PARALLEL] cpf_id=%s api_id=%s iniciando NAs: %s",
+            mission_id,
+            api_id,
+            ",".join(["NA2-Tecnico", "NA3-Intuitivo", "NA4-Emocional", "NA6-Executor"]),
+        )
         
+        inicio_execucao = perf_counter()
         await self.world.missao_iniciada(missao)
         resultado = await self.graph.ainvoke(estado_inicial)
+        tempo_total_ms = int((perf_counter() - inicio_execucao) * 1000)
+
+        logger.info("📌 RESUMO DA MISSAO")
+        logger.info(
+            "[CPF-Flynn] [RESUMO] cpf_id=%s api_id=%s classe=%s pipeline=%s nas=%s ciclos=%s tokens=%s tempo_ms=%s missao=\"%s\"",
+            mission_id,
+            api_id,
+            mission_class or "ambigua",
+            pipeline,
+            ",".join(resultado.get("na_ativos", [])) if resultado.get("na_ativos") else "nenhum",
+            len(resultado.get("na_ativos", [])) if resultado.get("na_ativos") else 0,
+            resultado.get("tokens_cpf", 0),
+            tempo_total_ms,
+            " ".join((missao or "").split())[:240],
+        )
+        logger.info("=============================================================")
+        logger.info("🏁 FIM DA MISSAO")
+        logger.info("=============================================================")
 
         return {
             "resposta": resultado.get("resposta", ""),
@@ -411,4 +448,6 @@ class CPF:
             or resultado.get("na8_consciencia", {}).get("proxima_fase", ""),
             "infra_status": resultado.get("na8_consciencia", {}).get("infra_status", ""),
             "erro": resultado.get("erro"),
+            "cpf_id": mission_id,
+            "tempo_total_ms": tempo_total_ms,
         }

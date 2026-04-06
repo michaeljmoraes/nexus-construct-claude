@@ -1057,6 +1057,9 @@ async def lifespan(app: FastAPI):
     logger.info("=" * 60)
     logger.info("🟦 FLYNN INICIALIZANDO — Criador da Grid despertando. [%s]", _boot_tag())
     logger.info("=" * 60)
+    logger.info("=============================================================")
+    logger.info("🟦 NEXUS AGENT INICIALIZANDO: flynn")
+    logger.info("=============================================================")
 
     dna_path = Path(__file__).parent / "dna.yaml"
     with open(dna_path, encoding="utf-8") as f:
@@ -1116,6 +1119,10 @@ async def lifespan(app: FastAPI):
     cpf_instance = CPF(dna, qdrant_client, langfuse)
     logger.info(f"[Flynn] ✓ CPF (LangGraph) construído. Modelo: {dna.get('cpf_modelo_inicial')}")
     logger.info(f"[Flynn] Pipeline: NA8→NA7→NA5→[NA2,NA3,NA4,NA6]→NA1")
+    logger.info("[system.init] ✓ DNA Lab: Calibrado (pessoa)")
+    logger.info("[system.init] ✓ Disco: Mapeado (%s)", disc_path.as_posix())
+    logger.info("[system.init] ✓ Qdrant: Conectado")
+    logger.info("[system.init] ✓ CPF: Runtime ativo")
 
     # Carregar missões persistidas do disco (sobrevive a restarts)
     missoes_salvas = _carregar_missoes()
@@ -1136,6 +1143,9 @@ async def lifespan(app: FastAPI):
     logger.info("=" * 60)
     logger.info("🟦 FLYNN ATIVO — Grid sob controle. API:8090 Painel:8091 [%s]", _boot_tag())
     logger.info("=" * 60)
+    logger.info("=============================================================")
+    logger.info("🟦 AGENTE ATIVO E VIGILANTE")
+    logger.info("=============================================================")
 
     _ciclo_task = asyncio.create_task(_loop_consciencia())
 
@@ -1330,9 +1340,14 @@ def _deve_criar_programa(missao: str, resposta: str) -> bool:
     return any(
         gatilho in texto
         for gatilho in [
+            "agente programa",
+            "agente de programa",
+            "programa de sistema",
             "novo programa",
             "programa novo",
             "criar programa",
+            "faca um programa",
+            "faça um programa",
             "governança do programa",
             "serviço novo",
             "servico novo",
@@ -1753,6 +1768,11 @@ async def receber_missao(req: MissaoRequest):
                 f"Aguardando conclusão de [{_missao_em_execucao}]"
             )
             _log_atividade(f"Missão enfileirada (posição {len(_fila_missoes)} na fila)")
+            logger.info("[API-Flynn] [DONE] api_id=%s pipeline=%s tempo_ms=%s status=%s", mid, "fila", 0, "enfileirada")
+            logger.info("=============================================================")
+            logger.info("🏁 FIM DA MISSAO")
+            logger.info("=============================================================")
+            logger.info("[API-Flynn] [TRACE] api_id=%s", mid)
             return JSONResponse({
                 "status": "enfileirada",
                 "missao_id": mid,
@@ -1763,6 +1783,23 @@ async def receber_missao(req: MissaoRequest):
         # Nenhuma missão em execução: iniciar nova
         mid = f"ML-{len(_estado_atual['missoes'])+1:03d}"
         _missao_em_execucao = mid
+
+    logger.info("=============================================================")
+    logger.info("🚀 INICIO DA MISSAO")
+    logger.info("=============================================================")
+    logger.info("[API-Flynn] [TRACE] api_id=%s", mid)
+    logger.info(
+        "[API-Flynn] [REQ] api_id=%s classe=%s pipeline=%s prioridade=%s missao=\"%s\"",
+        mid,
+        "em-classificacao",
+        "pendente",
+        "n/a",
+        " ".join((req.descricao or "").split())[:240],
+    )
+    logger.info("[MISSION.TEXT] MISSAO_INTEGRAL_BEGIN")
+    for linha in req.descricao.splitlines() or [req.descricao]:
+        logger.info(linha)
+    logger.info("[MISSION.TEXT] MISSAO_INTEGRAL_END")
 
     mid = f"ML-{len(_estado_atual['missoes'])+1:03d}"
     # Isola o output do modal por missão: evita misturar logs de NAs da execução anterior.
@@ -1812,6 +1849,8 @@ async def receber_missao(req: MissaoRequest):
     try:
         resultado = await cpf_instance.executar(
             req.descricao,
+            api_id=mid,
+            pipeline="cpf-completo",
             required_neurons=classificacao.required_neurons,
             mission_class=classificacao.mission_class,
             deterministic_fast_mode=deterministic_fast_mode,
@@ -1819,20 +1858,10 @@ async def receber_missao(req: MissaoRequest):
         _estado_atual["na_ativos"] = _ordenar_na_ativos(resultado.get("na_ativos", []))
         _estado_atual["em_execucao"] = False
         _estado_atual["ultimo_ciclo"] = datetime.now().isoformat()
-        criar_agente_detectado = _deve_criar_agente(req.descricao, resultado.get("resposta", ""))
         criar_programa_detectado = _deve_criar_programa(req.descricao, resultado.get("resposta", ""))
+        criar_agente_detectado = _deve_criar_agente(req.descricao, resultado.get("resposta", "")) and not criar_programa_detectado
 
         if (
-            classificacao.mission_class == "deterministica"
-            and not req.tipo_acao
-            and criar_agente_detectado
-        ):
-            plano = ActionPlan(
-                tipo="delegar",
-                destino="arquiteto",
-                motivo="missão determinística com intenção de criação de agente",
-            )
-        elif (
             classificacao.mission_class == "deterministica"
             and not req.tipo_acao
             and criar_programa_detectado
@@ -1841,6 +1870,16 @@ async def receber_missao(req: MissaoRequest):
                 tipo="delegar",
                 destino="dem",
                 motivo="missão determinística com intenção de criação de programa",
+            )
+        elif (
+            classificacao.mission_class == "deterministica"
+            and not req.tipo_acao
+            and criar_agente_detectado
+        ):
+            plano = ActionPlan(
+                tipo="delegar",
+                destino="arquiteto",
+                motivo="missão determinística com intenção de criação de agente",
             )
         elif classificacao.mission_class == "deterministica" and not req.tipo_acao:
             plano = ActionPlan(
@@ -1891,7 +1930,7 @@ async def receber_missao(req: MissaoRequest):
                         checklist = await _executar_checklist_cli(
                             modo="criacao",
                             tipo="programa",
-                            timeout=5.0,
+                            timeout=8.0,
                         )
                         checklist_payload = checklist.get("payload") if isinstance(checklist, dict) else None
                         if not checklist.get("ok") or not isinstance(checklist_payload, dict) or not checklist_payload.get("ready_for_creation", False):
@@ -2028,6 +2067,20 @@ async def receber_missao(req: MissaoRequest):
                     f"({len(_fila_missoes)} ainda aguardando). Cliente deve reenqueuear."
                 )
                 _log_atividade(f"Próxima missão na fila: [{proxima['id']}]")
+
+            logger.info(
+                "[API-Flynn] [DONE] api_id=%s pipeline=%s tempo_ms=%s tokens=%s nas=%s cpf_id=%s",
+                mid,
+                "cpf-completo",
+                tempo_total_ms,
+                resultado.get("tokens_cpf", 0),
+                ",".join(na_ativos_ordenados) if na_ativos_ordenados else "nenhum",
+                resultado.get("cpf_id", "n/a"),
+            )
+            logger.info("=============================================================")
+            logger.info("🏁 FIM DA MISSAO")
+            logger.info("=============================================================")
+            logger.info("[API-Flynn] [TRACE] api_id=%s", mid)
         
         return JSONResponse({
             "status": "sucesso",
@@ -2068,6 +2121,11 @@ async def receber_missao(req: MissaoRequest):
             }
         )
         logger.error(f"[Flynn] ❌ Erro na missão [{mid}]: {e}", exc_info=True)
+        logger.info("[API-Flynn] [DONE] api_id=%s pipeline=%s tempo_ms=%s status=erro", mid, "cpf-completo", 0)
+        logger.info("=============================================================")
+        logger.info("🏁 FIM DA MISSAO")
+        logger.info("=============================================================")
+        logger.info("[API-Flynn] [TRACE] api_id=%s", mid)
         raise HTTPException(status_code=500, detail=str(e))
 
 

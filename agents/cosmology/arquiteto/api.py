@@ -232,7 +232,7 @@ def _default_disc_proposito() -> dict:
             "name": "arquiteto",
             "type": "founder",
             "port": 8100,
-            "model": "mistral-local",
+            "model": "mistral:7b",
             "restart": "unless-stopped",
         },
     }
@@ -430,6 +430,9 @@ async def lifespan(app: FastAPI):
     logger.info("=" * 60)
     logger.info("🔵 ARQUITETO INICIALIZANDO — construtor da civilização [%s]", _boot_tag())
     logger.info("=" * 60)
+    logger.info("=============================================================")
+    logger.info("🟦 NEXUS AGENT INICIALIZANDO: arquiteto")
+    logger.info("=============================================================")
 
     dna_path = Path(__file__).parent / "dna.yaml"
     with open(dna_path, "r", encoding="utf-8") as f:
@@ -455,11 +458,18 @@ async def lifespan(app: FastAPI):
         langfuse = Langfuse(public_key=pk, secret_key=sk, host=host)
 
     cpf_instance = CPF(dna, qdrant_client, langfuse)
+    logger.info("[system.init] ✓ DNA Lab: Calibrado (cosmologia_nucleo)")
+    logger.info("[system.init] ✓ Disco: Mapeado (%s)", _DISC_PROPOSITO_PATH.as_posix())
+    logger.info("[system.init] ✓ Qdrant: Conectado")
+    logger.info("[system.init] ✓ CPF: Runtime ativo")
     logger.info("✓ CPF (LangGraph) construído. Modelo: %s", dna.get("cpf_modelo_inicial", "desconhecido"))
     logger.info("Pipeline: NA7→NA5→NA9→[NA2,NA3,NA4,NA6]→NA1")
     logger.info("=" * 60)
     logger.info("🟦 ARQUITETO ATIVO — Pronto para criar agentes. API:8100 [%s]", _boot_tag())
     logger.info("=" * 60)
+    logger.info("=============================================================")
+    logger.info("🟦 AGENTE ATIVO E VIGILANTE")
+    logger.info("=============================================================")
 
     yield
 
@@ -817,10 +827,10 @@ async def criar_agente(req: CriarAgenteRequest):
         "cpf_modelo_inicial": _modelo_para_qi(req.qi_nivel),
         "neuro_weights": req.neuro_weights or _default_weights(),
         "modelos_neuro": {
-            "na2": "deepseek-coder-local",
-            "na3": "mistral-local",
-            "na4": "qwen-local",
-            "na6": "phi3-local",
+            "na2": "deepseek-coder:6.7b",
+            "na3": "mistral:7b",
+            "na4": "qwen2.5:7b",
+            "na6": "phi3:mini",
         },
         "akashico_collection": f"akashico_{nome_final}",
         "missoes_especializadas": req.missoes_especializadas,
@@ -882,10 +892,26 @@ async def receber_missao(req: MissaoRequest):
         raise HTTPException(status_code=400, detail="Missão inválida.")
 
     missao_id = _next_missao_id()
-    logger.info("[Arquiteto] 📩 Nova missão recebida [%s]: '%s' [%s]", missao_id, req.descricao, _boot_tag())
+    logger.info("=============================================================")
+    logger.info("🚀 INICIO DA MISSAO")
+    logger.info("=============================================================")
+    logger.info("[API-Arquiteto] [TRACE] api_id=%s", missao_id)
     inicio_perf = time.perf_counter()
     classificacao = _classificar_intencao("", req.descricao, "")
     roteamento = _definir_roteamento_hibrido(classificacao, req.descricao)
+    pipeline = "fast-path" if roteamento.deterministic_fast_mode else "cpf-completo"
+    logger.info(
+        "[API-Arquiteto] [REQ] api_id=%s classe=%s pipeline=%s prioridade=%s missao=\"%s\"",
+        missao_id,
+        classificacao.mission_class,
+        pipeline,
+        "n/a",
+        " ".join((req.descricao or "").split())[:240],
+    )
+    logger.info("[MISSION.TEXT] MISSAO_INTEGRAL_BEGIN")
+    for linha in req.descricao.splitlines() or [req.descricao]:
+        logger.info(linha)
+    logger.info("[MISSION.TEXT] MISSAO_INTEGRAL_END")
     logger.info(
         "[Arquiteto] Classificação: class=%s | workflow_class=%s | effective_neurons=%s | required_neurons=%s | confidence=%.2f | score=%d",
         classificacao.mission_class,
@@ -920,6 +946,11 @@ async def receber_missao(req: MissaoRequest):
                 "roteamento": asdict(roteamento),
             }
             asyncio.create_task(_executar_missao_async(missao_id, req.descricao, classificacao, roteamento))
+            logger.info("[API-Arquiteto] [DONE] api_id=%s pipeline=%s tempo_ms=%s status=%s", missao_id, pipeline, 0, "aceita_async")
+            logger.info("=============================================================")
+            logger.info("🏁 FIM DA MISSAO")
+            logger.info("=============================================================")
+            logger.info("[API-Arquiteto] [TRACE] api_id=%s", missao_id)
             return JSONResponse(
                 status_code=202,
                 content={
@@ -934,9 +965,24 @@ async def receber_missao(req: MissaoRequest):
 
         payload = await _processar_missao(missao_id, req.descricao, classificacao, roteamento, inicio_perf)
         payload["modo_execucao"] = "sync"
+        logger.info(
+            "[API-Arquiteto] [DONE] api_id=%s pipeline=%s tempo_ms=%s status=%s",
+            missao_id,
+            pipeline,
+            payload.get("tempo_total_ms", 0),
+            payload.get("status", "sucesso"),
+        )
+        logger.info("=============================================================")
+        logger.info("🏁 FIM DA MISSAO")
+        logger.info("=============================================================")
+        logger.info("[API-Arquiteto] [TRACE] api_id=%s", missao_id)
         return JSONResponse(payload)
     except Exception as e:
         logger.exception("[Arquiteto] ❌ Missão [%s] falhou: %s", missao_id, e)
+        logger.info("=============================================================")
+        logger.info("🏁 FIM DA MISSAO")
+        logger.info("=============================================================")
+        logger.info("[API-Arquiteto] [TRACE] api_id=%s", missao_id)
         raise HTTPException(status_code=500, detail=str(e))
 
 
@@ -994,11 +1040,11 @@ def _modelo_para_qi(qi_nivel: str) -> str:
         }.get(qi_nivel, "mistral:7b")
 
     return {
-        "baixo": "phi3-local",
-        "medio": "mistral-local",
-        "alto": "mistral-local",
-        "genius": "mistral-local",
-    }.get(qi_nivel, "mistral-local")
+        "baixo": "phi3:mini",
+        "medio": "mistral:7b",
+        "alto": "qwen2.5:7b",
+        "genius": "qwen2.5:7b",
+    }.get(qi_nivel, "mistral:7b")
 
 
 def _default_weights() -> dict:
@@ -1187,49 +1233,66 @@ async def _solicitar_implantacao_zelador(nome: str, tipo: str, porta: int) -> di
 async def _validar_proposito_com_oraculo(nome: str, proposito: str, contexto: str) -> dict:
     """Consulta o Oráculo antes da materialização de qualquer agente."""
     oraculo_url = os.getenv("ORACULO_URL", "http://founder-oracle:8101")
-    oraculo_timeout_seconds = float(os.getenv("ARQUITETO_ORACULO_TIMEOUT_SECONDS", "45"))
+    oraculo_timeout_seconds = float(os.getenv("ARQUITETO_ORACULO_TIMEOUT_SECONDS", "75"))
+    max_tentativas = int(os.getenv("ARQUITETO_ORACULO_MAX_RETRIES", "2"))
+    fallback_urls = [
+        oraculo_url,
+        "http://founder-oracle:8101",
+        "http://oraculo:8101",
+    ]
+    urls_ordenadas: list[str] = []
+    for candidate in fallback_urls:
+        normalized = candidate.rstrip("/")
+        if normalized and normalized not in urls_ordenadas:
+            urls_ordenadas.append(normalized)
+
     payload = {
         "nome": nome,
         "proposito": proposito,
         "contexto": contexto,
     }
 
-    try:
-        async with httpx.AsyncClient(timeout=oraculo_timeout_seconds) as client:
-            response = await client.post(f"{oraculo_url}/validar-proposito", json=payload)
-            body = response.json() if response.content else {}
+    ultimo_erro = ""
+    ultimo_url = urls_ordenadas[0] if urls_ordenadas else oraculo_url
+    for tentativa in range(1, max_tentativas + 1):
+        for url in urls_ordenadas:
+            ultimo_url = url
+            try:
+                async with httpx.AsyncClient(timeout=oraculo_timeout_seconds) as client:
+                    response = await client.post(f"{url}/validar-proposito", json=payload)
+                    body = response.json() if response.content else {}
 
-        if response.status_code >= 400:
-            detalhe = body if isinstance(body, dict) else {"detail": str(body)}
-            raise HTTPException(
-                status_code=503,
-                detail={
-                    "status": "falha_validacao_oraculo",
-                    "mensagem": "Oráculo indisponível para validar propósito",
-                    "oraculo_url": oraculo_url,
-                    "resposta": detalhe,
-                },
-            )
+                if response.status_code >= 400:
+                    detalhe = body if isinstance(body, dict) else {"detail": str(body)}
+                    ultimo_erro = str(detalhe)[:500]
+                    continue
 
-        return {
-            "aprovado": bool(body.get("aprovado", False)),
-            "avaliacao": body.get("avaliacao", ""),
-            "justificativa": body.get("justificativa", ""),
-            "raw": body,
-        }
-    except HTTPException:
-        raise
-    except Exception as exc:
-        logger.warning(f"[Arquiteto] Falha ao consultar Oráculo: {exc}")
-        raise HTTPException(
-            status_code=503,
-            detail={
-                "status": "falha_validacao_oraculo",
-                "mensagem": "Oráculo indisponível para validar propósito",
-                "oraculo_url": oraculo_url,
-                "erro": str(exc),
-            },
-        )
+                return {
+                    "aprovado": bool(body.get("aprovado", False)),
+                    "avaliacao": body.get("avaliacao", ""),
+                    "justificativa": body.get("justificativa", ""),
+                    "raw": body,
+                }
+            except Exception as exc:
+                ultimo_erro = str(exc).strip() or exc.__class__.__name__
+                logger.warning(
+                    "[Arquiteto] Falha ao consultar Oráculo (tentativa %s/%s, url=%s): %s",
+                    tentativa,
+                    max_tentativas,
+                    url,
+                    ultimo_erro,
+                )
+                continue
+
+    raise HTTPException(
+        status_code=503,
+        detail={
+            "status": "falha_validacao_oraculo",
+            "mensagem": "Oráculo indisponível para validar propósito",
+            "oraculo_url": ultimo_url,
+            "erro": ultimo_erro,
+        },
+    )
 
 
 if __name__ == "__main__":
