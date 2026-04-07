@@ -1478,6 +1478,153 @@ def _deve_criar_programa(missao: str, resposta: str) -> bool:
     )
 
 
+@dataclass(slots=True)
+class CreationIntentClassification:
+    """Classificacao de intencao de criacao entre pessoa/programa/nenhuma."""
+
+    target_type: Literal["pessoa", "programa", "nenhuma"]
+    confidence: float
+    source: Literal["llm", "heuristica"]
+    reason: str
+
+
+def _classificar_intencao_criacao_heuristica(missao: str, resposta: str) -> CreationIntentClassification:
+    """Classifica intencao por regras locais para manter resiliencia sem LLM."""
+
+    if _missao_observabilidade((missao or "").lower()):
+        return CreationIntentClassification(
+            target_type="nenhuma",
+            confidence=0.95,
+            source="heuristica",
+            reason="heuristica:missao_observabilidade",
+        )
+
+    if _deve_criar_programa(missao, resposta):
+        return CreationIntentClassification(
+            target_type="programa",
+            confidence=0.82,
+            source="heuristica",
+            reason="heuristica:programa",
+        )
+
+    if _deve_criar_agente(missao, resposta):
+        return CreationIntentClassification(
+            target_type="pessoa",
+            confidence=0.8,
+            source="heuristica",
+            reason="heuristica:pessoa",
+        )
+
+    return CreationIntentClassification(
+        target_type="nenhuma",
+        confidence=0.7,
+        source="heuristica",
+        reason="heuristica:nenhuma",
+    )
+
+
+def _extrair_intencao_criacao_do_texto(raw_text: str) -> tuple[str, float]:
+    """Extrai (tipo, confianca) de resposta textual do classificador."""
+
+    texto = str(raw_text or "").strip()
+    if not texto:
+        return "nenhuma", 0.0
+
+    parsed: dict[str, Any] | None = None
+    match_obj = re.search(r"\{.*\}", texto, flags=re.DOTALL)
+    if match_obj:
+        try:
+            parsed = json.loads(match_obj.group(0))
+        except Exception:
+            parsed = None
+
+    if isinstance(parsed, dict):
+        target = _normalizar_texto(str(parsed.get("target_type") or parsed.get("tipo") or ""))
+        confidence_raw = parsed.get("confidence", parsed.get("confianca", 0.0))
+        try:
+            confidence = float(confidence_raw)
+        except Exception:
+            confidence = 0.0
+    else:
+        target = _normalizar_texto(texto)
+        confidence = 0.0
+
+    if "programa" in target:
+        return "programa", max(confidence, 0.5)
+    if "pessoa" in target or "agente" in target:
+        return "pessoa", max(confidence, 0.5)
+    if "nenhuma" in target or "none" in target:
+        return "nenhuma", max(confidence, 0.5)
+
+    return "nenhuma", confidence
+
+
+async def _classificar_intencao_criacao_llm(missao: str, resposta: str) -> CreationIntentClassification:
+    """Usa LLM local para decidir se a criacao desejada eh pessoa ou programa."""
+
+    texto = f"{missao}\n{resposta}".strip()
+    if not texto:
+        return CreationIntentClassification(
+            target_type="nenhuma",
+            confidence=0.0,
+            source="llm",
+            reason="llm:texto_vazio",
+        )
+
+    modelo = os.getenv("FLYNN_CREATION_INTENT_MODEL", "qwen2.5:7b")
+    ollama_host = os.getenv("OLLAMA_HOST", "http://localhost:11434")
+    prompt = (
+        "Classifique a intencao de criacao do pedido abaixo. "
+        "Retorne JSON estrito com as chaves target_type e confidence. "
+        "target_type deve ser apenas: pessoa, programa, nenhuma. "
+        "confidence deve ser numero de 0 a 1. "
+        f"Pedido:\n{texto[:2500]}"
+    )
+
+    async with httpx.AsyncClient(timeout=45.0) as client:
+        response = await client.post(
+            f"{ollama_host}/api/generate",
+            json={
+                "model": modelo,
+                "prompt": prompt,
+                "stream": False,
+                "options": {"temperature": 0},
+            },
+        )
+        response.raise_for_status()
+        body = response.json()
+
+    target_type, confidence = _extrair_intencao_criacao_do_texto(str(body.get("response", "")))
+    if target_type not in {"pessoa", "programa", "nenhuma"}:
+        target_type = "nenhuma"
+
+    return CreationIntentClassification(
+        target_type=target_type,
+        confidence=max(0.0, min(1.0, confidence)),
+        source="llm",
+        reason="llm:classificacao_intencao",
+    )
+
+
+async def _detectar_intencao_criacao(missao: str, resposta: str) -> CreationIntentClassification:
+    """Resolve intencao de criacao com prioridade para LLM e fallback heuristico."""
+
+    heuristica = _classificar_intencao_criacao_heuristica(missao, resposta)
+    try:
+        llm = await _classificar_intencao_criacao_llm(missao, resposta)
+    except Exception as exc:
+        logger.warning("[Flynn] Classificacao de criacao via LLM falhou: %s", exc)
+        return heuristica
+
+    if llm.target_type in {"pessoa", "programa"}:
+        return llm
+
+    if heuristica.target_type in {"pessoa", "programa"}:
+        return heuristica
+
+    return llm
+
+
 async def _executar_checklist_cli(
     modo: str,
     tipo: Optional[str] = None,
@@ -2078,6 +2225,26 @@ async def receber_missao(req: MissaoRequest):
         criar_programa_detectado = _deve_criar_programa(req.descricao, resultado.get("resposta", ""))
         criar_agente_detectado = _deve_criar_agente(req.descricao, resultado.get("resposta", "")) and not criar_programa_detectado
 
+        intencao_criacao = await _detectar_intencao_criacao(req.descricao, resultado.get("resposta", ""))
+        if intencao_criacao.target_type == "programa":
+            criar_programa_detectado = True
+            criar_agente_detectado = False
+        elif intencao_criacao.target_type == "pessoa":
+            criar_programa_detectado = False
+            criar_agente_detectado = True
+
+        criar_programa_detectado_heuristica = _deve_criar_programa(req.descricao, resultado.get("resposta", ""))
+        criar_agente_detectado_heuristica = _deve_criar_agente(req.descricao, resultado.get("resposta", "")) and not criar_programa_detectado_heuristica
+        logger.info(
+            "[Flynn] Classificacao criacao: tipo=%s fonte=%s conf=%.2f motivo=%s | heuristica(programa=%s,pessoa=%s)",
+            intencao_criacao.target_type,
+            intencao_criacao.source,
+            intencao_criacao.confidence,
+            intencao_criacao.reason,
+            criar_programa_detectado_heuristica,
+            criar_agente_detectado_heuristica,
+        )
+
         if (
             classificacao.mission_class == "deterministica"
             and not req.tipo_acao
@@ -2132,8 +2299,8 @@ async def receber_missao(req: MissaoRequest):
             if plano.tipo == "delegar" and plano.destino:
                 if (
                     plano.destino == "arquiteto"
-                    and _deve_criar_agente(req.descricao, resultado.get("resposta", ""))
-                    and not _deve_criar_programa(req.descricao, resultado.get("resposta", ""))
+                    and criar_agente_detectado
+                    and not criar_programa_detectado
                 ):
                     try:
                         checklist = await _executar_checklist_cli(
@@ -2166,7 +2333,7 @@ async def receber_missao(req: MissaoRequest):
                     except Exception as exc:
                         logger.warning("[Flynn] Preflight/criação via Arquiteto falhou: %s", exc)
                         acao_executada = {"status": "falha_criacao", "destino": "arquiteto", "erro": str(exc)}
-                elif plano.destino == "dem" and _deve_criar_programa(req.descricao, resultado.get("resposta", "")):
+                elif plano.destino == "dem" and criar_programa_detectado:
                     try:
                         checklist = await _executar_checklist_cli(
                             modo="criacao",
@@ -2315,6 +2482,12 @@ async def receber_missao(req: MissaoRequest):
                 "acao_planejada": plano.as_dict(),
                 "acao_executada": acao_executada,
                 "execucao": acao_executada,
+                "intencao_criacao": {
+                    "target_type": intencao_criacao.target_type,
+                    "confidence": intencao_criacao.confidence,
+                    "source": intencao_criacao.source,
+                    "reason": intencao_criacao.reason,
+                },
                 "task_context": task_context,
             }
         )
@@ -2384,6 +2557,12 @@ async def receber_missao(req: MissaoRequest):
             "acao_planejada": plano.as_dict(),
             "acao_executada": acao_executada,
             "execucao": acao_executada,
+            "intencao_criacao": {
+                "target_type": intencao_criacao.target_type,
+                "confidence": intencao_criacao.confidence,
+                "source": intencao_criacao.source,
+                "reason": intencao_criacao.reason,
+            },
             "task_context": task_context,
         })
     except Exception as e:

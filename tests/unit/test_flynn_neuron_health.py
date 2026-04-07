@@ -106,6 +106,14 @@ class FlynnMissionClassifierTest(unittest.TestCase):
         spec.loader.exec_module(module)
         cls.module = module
 
+    def setUp(self) -> None:
+        # Classifier tests exercise heuristic logic directly; bypass the feature flag.
+        self._orig_force_cognitive = self.module.FORCE_COGNITIVE_MODE
+        self.module.FORCE_COGNITIVE_MODE = False
+
+    def tearDown(self) -> None:
+        self.module.FORCE_COGNITIVE_MODE = self._orig_force_cognitive
+
     def test_classifier_marks_operational_mission_as_no_llm(self) -> None:
         payload = self.module._classificar_missao_llm(
             "Verifique health dos containers e colete logs do flynn"
@@ -177,6 +185,73 @@ class FlynnMissionClassifierTest(unittest.TestCase):
 
         for frase in frases:
             self.assertTrue(self.module._deve_criar_agente(frase, "ok"))
+
+    def test_creation_intent_prefers_llm_result_when_valid(self) -> None:
+        async def fake_llm(_missao: str, _resposta: str):
+            return self.module.CreationIntentClassification(
+                target_type="programa",
+                confidence=0.91,
+                source="llm",
+                reason="llm:classificacao_explicita",
+            )
+
+        original = self.module._classificar_intencao_criacao_llm
+        self.module._classificar_intencao_criacao_llm = fake_llm
+        try:
+            payload = asyncio.run(
+                self.module._detectar_intencao_criacao(
+                    "crie um novo agente para governanca do sistema",
+                    "",
+                )
+            )
+        finally:
+            self.module._classificar_intencao_criacao_llm = original
+
+        self.assertEqual(payload.target_type, "programa")
+        self.assertEqual(payload.source, "llm")
+
+    def test_creation_intent_falls_back_to_heuristic_when_llm_returns_none(self) -> None:
+        async def fake_llm(_missao: str, _resposta: str):
+            return self.module.CreationIntentClassification(
+                target_type="nenhuma",
+                confidence=0.6,
+                source="llm",
+                reason="llm:nenhuma",
+            )
+
+        original = self.module._classificar_intencao_criacao_llm
+        self.module._classificar_intencao_criacao_llm = fake_llm
+        try:
+            payload = asyncio.run(
+                self.module._detectar_intencao_criacao(
+                    "crie um novo agente chamado Atlas",
+                    "",
+                )
+            )
+        finally:
+            self.module._classificar_intencao_criacao_llm = original
+
+        self.assertEqual(payload.target_type, "pessoa")
+        self.assertEqual(payload.source, "heuristica")
+
+    def test_creation_intent_uses_heuristic_on_llm_failure(self) -> None:
+        async def fake_llm(_missao: str, _resposta: str):
+            raise RuntimeError("falha simulada")
+
+        original = self.module._classificar_intencao_criacao_llm
+        self.module._classificar_intencao_criacao_llm = fake_llm
+        try:
+            payload = asyncio.run(
+                self.module._detectar_intencao_criacao(
+                    "criar programa de sistema para traducao",
+                    "",
+                )
+            )
+        finally:
+            self.module._classificar_intencao_criacao_llm = original
+
+        self.assertEqual(payload.target_type, "programa")
+        self.assertEqual(payload.source, "heuristica")
 
     def test_keyword_catalog_inserts_terms_without_duplicates(self) -> None:
         catalogo = self.module._normalizar_catalogo(None)
