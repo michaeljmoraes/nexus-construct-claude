@@ -153,6 +153,79 @@ async def criar_agente(
     }
 
 
+async def implantar_agente(
+    *,
+    nome: str,
+    tipo: str = "pessoa",
+    porta: int,
+    env_extras: dict[str, str] | None = None,
+) -> dict[str, Any]:
+    """Solicita ao Zelador o build + run do container do agente recém-criado."""
+    url_base = _resolver_url("zelador")
+    payload: dict[str, Any] = {
+        "nome": nome,
+        "tipo": tipo,
+        "porta": porta,
+        "env_extras": env_extras or {},
+    }
+    async with httpx.AsyncClient(timeout=DELEGATION_TIMEOUT_SECONDS) as client:
+        response = await client.post(f"{url_base}/implantar-agente", json=payload)
+        try:
+            body = response.json()
+        except Exception:
+            body = {"texto": response.text}
+    return {
+        "destino": "zelador",
+        "url": url_base,
+        "status_code": response.status_code,
+        "ok": response.is_success,
+        "resposta": body,
+        "payload": payload,
+    }
+
+
+async def aguardar_health_agente(
+    nome: str,
+    porta: int,
+    timeout: float = 90.0,
+    intervalo: float = 5.0,
+) -> dict[str, Any]:
+    """Faz polling do /health do novo agente até obter 200 ou esgotar o timeout."""
+    # Endereço interno Docker usa container_name; localmente usa localhost
+    nome_normalizado = nome.lower().replace(" ", "-")
+    urls_candidatas = [
+        f"http://person-{nome_normalizado}:{porta}/health",
+        f"http://program-{nome_normalizado}:{porta}/health",
+        f"http://localhost:{porta}/health",
+    ]
+    inicio = __import__("time").monotonic()
+    ultimo_erro = ""
+    tentativas = 0
+    while (__import__("time").monotonic() - inicio) < timeout:
+        tentativas += 1
+        for url in urls_candidatas:
+            try:
+                async with httpx.AsyncClient(timeout=4.0) as client:
+                    r = await client.get(url)
+                    if r.status_code == 200:
+                        return {
+                            "ok": True,
+                            "status_code": 200,
+                            "url": url,
+                            "tentativas": tentativas,
+                            "elapsed_s": round(__import__("time").monotonic() - inicio, 1),
+                        }
+            except Exception as exc:
+                ultimo_erro = str(exc)
+        await asyncio.sleep(intervalo)
+    return {
+        "ok": False,
+        "ultimo_erro": ultimo_erro,
+        "tentativas": tentativas,
+        "elapsed_s": round(__import__("time").monotonic() - inicio, 1),
+    }
+
+
 async def delegar_para_arquiteto(descricao: str, contexto: str = "") -> dict[str, Any]:
     return await delegar_missao("arquiteto", descricao, contexto)
 

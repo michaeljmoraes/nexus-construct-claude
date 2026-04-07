@@ -39,6 +39,8 @@ from cpf import CPF
 from action_router import ActionPlan, planear
 from delegation import (
     criar_agente as delegar_criar_agente,
+    implantar_agente as delegar_implantar_agente,
+    aguardar_health_agente,
     delegar_para_arquiteto,
     delegar_para_dem,
     delegar_missao_com_task,
@@ -128,6 +130,25 @@ _tarefas_estado: dict[str, dict[str, Any]] = {}
 _CPF_KEYWORDS_SEED_PATH = Path(__file__).parent / "cpf_keywords.yaml"
 _OBS_PLAYBOOK_PATH = Path(__file__).parent / "operational_playbook.yaml"
 _BOOT_ID = uuid.uuid4().hex[:8]
+
+# ── Guardrails de autonomia ───────────────────────────────────────────────────
+_CRIACAO_JANELA_SEGUNDOS: int = int(os.getenv("FLYNN_CRIACAO_JANELA_SEGUNDOS", "3600"))
+_CRIACAO_MAX_POR_JANELA: int = int(os.getenv("FLYNN_CRIACAO_MAX_POR_JANELA", "5"))
+_PORTA_ONBOARDING_MIN: int = 5100
+_PORTA_ONBOARDING_MAX: int = 5999
+# Portas já alocadas pelo sistema que não podem ser reutilizadas
+_PORTAS_RESERVADAS: frozenset[int] = frozenset({
+    3000, 3001, 4000, 5432, 5678,
+    6333, 6334, 6379,
+    8001, 8002, 8090, 8091, 8100, 8101, 8114,
+    8200, 8201, 8202, 8203,
+    9001, 9002, 9003, 9004, 9005, 9006,
+    11434, 25565,
+})
+# Histórico em memória: [{"ts": float, "nome": str, "proposito": str, "mission_id": str}]
+_criacao_historico: list[dict[str, Any]] = []
+# Idempotência: {mission_id: resultado_dict}
+_criacao_idempotencia: dict[str, dict[str, Any]] = {}
 
 
 def _boot_tag() -> str:
@@ -1306,6 +1327,7 @@ class MissaoRequest(BaseModel):
     root_task_id: str | None = None
     requested_by: str = "delphus"
     owned_by: str = "flynn"
+    modo_operacional: Literal["normal", "autonomo_full"] = "normal"
 
 class ScriptRequest(BaseModel):
     nome: str
@@ -1876,6 +1898,327 @@ def _montar_payload_criacao(missao: str, resposta: str) -> dict:
     }
 
 
+# ── Bloco 2: Contrato único de payload de criação ─────────────────────────────
+
+@dataclass(slots=True)
+class CreationPayload:
+    """Contrato canônico para criação de qualquer tipo de agente."""
+    nome: str
+    tipo: Literal["pessoa", "programa"]
+    proposito: str
+    porta: int
+    contexto: str = ""
+    qi_nivel: str = "baixo"
+    qe_nivel: str = "medio"
+    criatividade: str = "media"
+    missoes_especializadas: list[str] = None  # type: ignore[assignment]
+
+    def __post_init__(self) -> None:
+        if self.missoes_especializadas is None:
+            self.missoes_especializadas = []
+        # Garante nome com inicial maiúscula e sem espaços
+        self.nome = re.sub(r"[^A-Za-z0-9_-]", "", self.nome.strip()) or "AgenteAuto"
+        if self.nome and self.nome[0].isdigit():
+            self.nome = "A" + self.nome
+
+    def as_dict(self) -> dict:
+        return {
+            "nome": self.nome,
+            "tipo": self.tipo,
+            "proposito": self.proposito,
+            "porta": self.porta,
+            "contexto": self.contexto[:2000],
+            "qi_nivel": self.qi_nivel,
+            "qe_nivel": self.qe_nivel,
+            "criatividade": self.criatividade,
+            "missoes_especializadas": self.missoes_especializadas,
+        }
+
+
+def _alocar_porta_segura(tipo: str, agentes_conhecidos: dict | None = None) -> int:
+    """Aloca a próxima porta disponível no range de onboarding (5100-5999)."""
+    portas_em_uso: set[int] = set(_PORTAS_RESERVADAS)
+    if isinstance(agentes_conhecidos, dict):
+        for info in agentes_conhecidos.get("agentes", {}).values():
+            if isinstance(info, dict):
+                url = info.get("url", "")
+                m = re.search(r":(\d+)", url)
+                if m:
+                    try:
+                        portas_em_uso.add(int(m.group(1)))
+                    except ValueError:
+                        pass
+    for porta in range(_PORTA_ONBOARDING_MIN, _PORTA_ONBOARDING_MAX + 1):
+        if porta not in portas_em_uso:
+            return porta
+    return _PORTA_ONBOARDING_MAX  # fallback
+
+
+def _montar_payload_por_tipo(
+    tipo: Literal["pessoa", "programa"],
+    missao: str,
+    resposta: str,
+    agentes_conhecidos: dict | None = None,
+) -> CreationPayload:
+    """Monta o payload canônico para pessoa ou programa com defaults e validação."""
+    texto = f"{missao}\n{resposta}"
+    porta_extraida = _extrair_porta(missao, 0)
+    porta = porta_extraida if (_PORTA_ONBOARDING_MIN <= porta_extraida <= _PORTA_ONBOARDING_MAX and porta_extraida not in _PORTAS_RESERVADAS) else _alocar_porta_segura(tipo, agentes_conhecidos)
+
+    if tipo == "programa":
+        nome = _extrair_nome_programa(missao, resposta)
+        proposito = _extrair_proposito(texto, fallback="Executar lógica de sistema autônoma.")
+        return CreationPayload(
+            nome=nome,
+            tipo="programa",
+            proposito=proposito,
+            porta=porta,
+            contexto=texto[:2000],
+            qi_nivel="medio",
+            qe_nivel="baixo",
+            criatividade="baixa",
+            missoes_especializadas=["sistema", "automacao"],
+        )
+    else:
+        nome = _extrair_nome_agente_pessoa(missao, resposta)
+        proposito = _extrair_proposito(texto, fallback="Verificar integridade dos dados biológicos.")
+        return CreationPayload(
+            nome=nome,
+            tipo="pessoa",
+            proposito=proposito,
+            porta=porta,
+            contexto=texto[:2000],
+            qi_nivel="baixo",
+            qe_nivel="medio",
+            criatividade="media",
+            missoes_especializadas=["integridade", "autenticidade"],
+        )
+
+
+def _extrair_proposito(texto: str, fallback: str) -> str:
+    for marcador in ["Missão:", "Missao:", "Objetivo:", "Propósito:", "Proposito:"]:
+        if marcador.lower() in texto.lower():
+            try:
+                parte = texto.split(marcador, 1)[1].strip()
+                linha = parte.splitlines()[0].strip()
+                if linha:
+                    return linha.strip("-• ")
+            except Exception:
+                pass
+    return fallback
+
+
+def _extrair_nome_programa(missao: str, resposta: str) -> str:
+    """Extrai nome do programa a partir de padrões linguísticos comuns."""
+    texto = f"{missao}\n{resposta}"
+    padroes = [
+        r"programa\s+chamad[oa]\s+([A-Za-z][A-Za-z0-9_-]{1,63})",
+        r"nome\s*[:=]\s*([A-Za-z][A-Za-z0-9_-]{1,63})",
+        r"programa\s+([A-Za-z][A-Za-z0-9_-]{1,63})",
+        r"cri[ae].*programa.*?([A-Za-z][A-Za-z0-9_-]{3,63})",
+    ]
+    stopwords = {"de", "do", "da", "um", "uma", "novo", "nova", "sistema", "teste", "agente"}
+    for padrao in padroes:
+        m = re.search(padrao, texto, flags=re.IGNORECASE)
+        if m:
+            nome = m.group(1).strip()
+            if nome and nome.lower() not in stopwords:
+                return nome[0].upper() + nome[1:]
+    return "ProgramaAuto"
+
+
+# ── Bloco 4: Guardrails de autonomia ─────────────────────────────────────────
+
+def _validar_guardrails_criacao(
+    nome: str,
+    proposito: str,
+    mission_id: str,
+    agentes_conhecidos: dict | None = None,
+) -> tuple[bool, str | None, dict | None]:
+    """
+    Valida políticas de criação autônoma. Retorna (ok, motivo_bloqueio, resultado_idempotente).
+    resultado_idempotente != None significa que a missão já foi processada com sucesso → retornar cache.
+    """
+    agora = time.time()
+
+    # Idempotência: missão já processada com sucesso
+    if mission_id and mission_id in _criacao_idempotencia:
+        return True, None, _criacao_idempotencia[mission_id]
+
+    # Rate limit: max N criações por janela
+    criações_na_janela = [
+        e for e in _criacao_historico
+        if (agora - e["ts"]) < _CRIACAO_JANELA_SEGUNDOS
+    ]
+    if len(criações_na_janela) >= _CRIACAO_MAX_POR_JANELA:
+        return False, (
+            f"Rate limit: {_CRIACAO_MAX_POR_JANELA} criações já realizadas na última "
+            f"{_CRIACAO_JANELA_SEGUNDOS // 60} min."
+        ), None
+
+    # Nome único: verificar no Zelador
+    if isinstance(agentes_conhecidos, dict):
+        nomes_ativos = {k.lower() for k in agentes_conhecidos.get("agentes", {}).keys()}
+        nome_normalizado = re.sub(r"[^a-z0-9_-]", "", nome.lower())
+        if nome_normalizado in nomes_ativos:
+            return False, f"Nome '{nome}' já está em uso por agente ativo.", None
+
+    # Duplicata por propósito: propósito muito similar a uma criação recente
+    proposito_lower = proposito.lower()[:80]
+    for entrada in criações_na_janela:
+        if entrada["proposito"].lower()[:80] == proposito_lower:
+            return False, (
+                f"Criação bloqueada: propósito idêntico ao agente '{entrada['nome']}' "
+                f"criado {int(agora - entrada['ts'])}s atrás."
+            ), None
+
+    return True, None, None
+
+
+def _registrar_criacao_historico(nome: str, proposito: str, mission_id: str) -> None:
+    _criacao_historico.append({
+        "ts": time.time(),
+        "nome": nome,
+        "proposito": proposito,
+        "mission_id": mission_id,
+    })
+
+
+def _registrar_idempotencia(mission_id: str, resultado: dict) -> None:
+    if mission_id:
+        _criacao_idempotencia[mission_id] = resultado
+
+
+# ── Bloco 3 + 6: Orquestração completa Arquiteto → Zelador → health polling ──
+
+async def _executar_criacao_completa(
+    payload: CreationPayload,
+    mission_id: str,
+    task_context: dict | None = None,
+) -> dict[str, Any]:
+    """
+    Pipeline completo de criação autônoma:
+    1. Arquiteto /criar-agente  → gera arquivos
+    2. Zelador  /implantar-agente → builda + sobe container
+    3. Polling  /health do novo agente
+    Critério de sucesso: todos 3 ok.
+    """
+    tc = task_context or {}
+    child_task_id = tc.get("child_task_id")
+    parent_task_id = tc.get("parent_task_id")
+    root_task_id = tc.get("root_task_id")
+
+    resultado: dict[str, Any] = {
+        "nome": payload.nome,
+        "tipo": payload.tipo,
+        "porta": payload.porta,
+        "mission_id": mission_id,
+        "etapas": {},
+        "criterios": {"arquivos_gerados": False, "container_up": False, "health_ok": False},
+        "status": "falha",
+    }
+
+    # Etapa 1: Arquiteto /criar-agente
+    try:
+        resp_arq = await delegar_criar_agente(
+            nome=payload.nome,
+            tipo=payload.tipo,
+            proposito=payload.proposito,
+            porta=payload.porta,
+            contexto=payload.contexto,
+            qi_nivel=payload.qi_nivel,
+            qe_nivel=payload.qe_nivel,
+            criatividade=payload.criatividade,
+            missoes_especializadas=payload.missoes_especializadas,
+            task_id=child_task_id,
+            parent_task_id=parent_task_id,
+            root_task_id=root_task_id,
+            requested_by="flynn",
+            owned_by="arquiteto",
+        )
+        resultado["etapas"]["arquiteto"] = resp_arq
+        arquivos_ok = resp_arq.get("ok", False)
+        resultado["criterios"]["arquivos_gerados"] = arquivos_ok
+        logger.info(
+            "[Flynn] Criação etapa1/arquiteto: nome=%s ok=%s status_code=%s",
+            payload.nome, arquivos_ok, resp_arq.get("status_code"),
+        )
+    except Exception as exc:
+        logger.warning("[Flynn] Falha etapa1/arquiteto para '%s': %s", payload.nome, exc)
+        resultado["etapas"]["arquiteto"] = {"ok": False, "erro": str(exc)}
+        resultado["motivo_falha"] = f"Arquiteto indisponível: {exc}"
+        return resultado
+
+    if not arquivos_ok:
+        resultado["motivo_falha"] = "Arquiteto retornou status não-OK ao gerar arquivos."
+        return resultado
+
+    # Etapa 2: Zelador /implantar-agente
+    try:
+        resp_zel = await delegar_implantar_agente(
+            nome=payload.nome,
+            tipo=payload.tipo,
+            porta=payload.porta,
+        )
+        resultado["etapas"]["zelador"] = resp_zel
+        container_ok = resp_zel.get("ok", False)
+        resultado["criterios"]["container_up"] = container_ok
+        logger.info(
+            "[Flynn] Criação etapa2/zelador: nome=%s ok=%s status_code=%s",
+            payload.nome, container_ok, resp_zel.get("status_code"),
+        )
+    except Exception as exc:
+        logger.warning("[Flynn] Falha etapa2/zelador para '%s': %s", payload.nome, exc)
+        resultado["etapas"]["zelador"] = {"ok": False, "erro": str(exc)}
+        resultado["motivo_falha"] = f"Zelador indisponível: {exc}"
+        return resultado
+
+    if not container_ok:
+        resultado["motivo_falha"] = "Zelador retornou status não-OK ao implantar container."
+        return resultado
+
+    # Etapa 3: Polling /health do novo agente
+    health_timeout = float(os.getenv("FLYNN_CRIACAO_HEALTH_TIMEOUT", "90"))
+    try:
+        resp_health = await aguardar_health_agente(
+            nome=payload.nome,
+            porta=payload.porta,
+            timeout=health_timeout,
+        )
+        resultado["etapas"]["health"] = resp_health
+        health_ok = resp_health.get("ok", False)
+        resultado["criterios"]["health_ok"] = health_ok
+        logger.info(
+            "[Flynn] Criação etapa3/health: nome=%s ok=%s tentativas=%s elapsed=%ss",
+            payload.nome, health_ok,
+            resp_health.get("tentativas"), resp_health.get("elapsed_s"),
+        )
+    except Exception as exc:
+        logger.warning("[Flynn] Falha etapa3/health para '%s': %s", payload.nome, exc)
+        resultado["etapas"]["health"] = {"ok": False, "erro": str(exc)}
+        resultado["criterios"]["health_ok"] = False
+
+    # Critério de sucesso composto
+    criterios = resultado["criterios"]
+    if criterios["arquivos_gerados"] and criterios["container_up"] and criterios["health_ok"]:
+        resultado["status"] = "sucesso"
+        _registrar_criacao_historico(payload.nome, payload.proposito, mission_id)
+        _registrar_idempotencia(mission_id, resultado)
+        logger.info(
+            "[Flynn] ✅ Agente '%s' criado com todos os critérios de sucesso. porta=%s",
+            payload.nome, payload.porta,
+        )
+    else:
+        resultado["status"] = "parcial" if any(criterios.values()) else "falha"
+        resultado.setdefault("motivo_falha", f"Critérios não satisfeitos: {criterios}")
+        logger.warning(
+            "[Flynn] ⚠️ Criação de '%s' incompleta: criterios=%s",
+            payload.nome, criterios,
+        )
+
+    return resultado
+
+
 # ── Endpoints ──────────────────────────────────────────────────────────────────
 
 @app.get("/health")
@@ -2295,7 +2638,13 @@ async def receber_missao(req: MissaoRequest):
             )
 
         acao_executada = None
-        if req.auto_executar is not False:
+        # Bloco 7: modo autonomo_full força auto_executar
+        auto_executar_efetivo = req.auto_executar
+        if req.modo_operacional == "autonomo_full":
+            auto_executar_efetivo = True
+            logger.info("[Flynn] 🤖 Modo autonomo_full ativo para missão [%s]", mid)
+
+        if auto_executar_efetivo is not False:
             if plano.tipo == "delegar" and plano.destino:
                 if (
                     plano.destino == "arquiteto"
@@ -2318,20 +2667,31 @@ async def receber_missao(req: MissaoRequest):
                             }
                             _log_atividade(f"Missão [{mid}] bloqueada por preflight de criação (pessoa).")
                         else:
-                            child_task_id, parent_task_id, root_task_id = _child_task_ids(task_context, "arquiteto")
-                            payload = _montar_payload_criacao(req.descricao, resultado.get("resposta", ""))
-                            acao_executada = await delegar_criar_agente(
-                                **payload,
-                                task_id=child_task_id,
-                                parent_task_id=parent_task_id,
-                                root_task_id=root_task_id,
-                                requested_by="flynn",
-                                owned_by="arquiteto",
+                            # Bloco 2: payload canônico; Bloco 4: guardrails; Bloco 3+6: pipeline completo
+                            agentes_conhecidos = None
+                            try:
+                                agentes_conhecidos = await _get_zelador_agentes_cached()
+                            except Exception:
+                                pass
+                            creation_pl = _montar_payload_por_tipo("pessoa", req.descricao, resultado.get("resposta", ""), agentes_conhecidos)
+                            gr_ok, gr_motivo, gr_cache = _validar_guardrails_criacao(
+                                creation_pl.nome, creation_pl.proposito, mid, agentes_conhecidos
                             )
-                            if isinstance(acao_executada, dict):
-                                acao_executada["preflight"] = checklist_payload
+                            if gr_cache is not None:
+                                acao_executada = {"status": "idempotente", "resultado_anterior": gr_cache}
+                                _log_atividade(f"Missão [{mid}] retornou resultado idempotente (pessoa).")
+                            elif not gr_ok:
+                                acao_executada = {"status": "bloqueado_guardrail", "motivo": gr_motivo}
+                                _log_atividade(f"Missão [{mid}] bloqueada por guardrail (pessoa): {gr_motivo}")
+                            else:
+                                child_task_id, parent_task_id, root_task_id = _child_task_ids(task_context, "arquiteto")
+                                tc_criacao = {"child_task_id": child_task_id, "parent_task_id": parent_task_id, "root_task_id": root_task_id}
+                                acao_executada = await _executar_criacao_completa(creation_pl, mid, tc_criacao)
+                                if isinstance(acao_executada, dict):
+                                    acao_executada["preflight"] = checklist_payload
+                                    acao_executada["modo_operacional"] = req.modo_operacional
                     except Exception as exc:
-                        logger.warning("[Flynn] Preflight/criação via Arquiteto falhou: %s", exc)
+                        logger.warning("[Flynn] Criação autônoma (pessoa) falhou: %s", exc)
                         acao_executada = {"status": "falha_criacao", "destino": "arquiteto", "erro": str(exc)}
                 elif plano.destino == "dem" and criar_programa_detectado:
                     try:
@@ -2350,21 +2710,30 @@ async def receber_missao(req: MissaoRequest):
                             }
                             _log_atividade(f"Missão [{mid}] bloqueada por preflight de criação (programa).")
                         else:
-                            child_task_id, parent_task_id, root_task_id = _child_task_ids(task_context, "dem")
-                            acao_executada = await delegar_missao_com_task(
-                                destino="dem",
-                                descricao=req.descricao,
-                                contexto=resultado.get("resposta", ""),
-                                task_id=child_task_id,
-                                parent_task_id=parent_task_id,
-                                root_task_id=root_task_id,
-                                requested_by="flynn",
-                                owned_by="dem",
+                            agentes_conhecidos = None
+                            try:
+                                agentes_conhecidos = await _get_zelador_agentes_cached()
+                            except Exception:
+                                pass
+                            creation_pl = _montar_payload_por_tipo("programa", req.descricao, resultado.get("resposta", ""), agentes_conhecidos)
+                            gr_ok, gr_motivo, gr_cache = _validar_guardrails_criacao(
+                                creation_pl.nome, creation_pl.proposito, mid, agentes_conhecidos
                             )
-                            if isinstance(acao_executada, dict):
-                                acao_executada["preflight"] = checklist_payload
+                            if gr_cache is not None:
+                                acao_executada = {"status": "idempotente", "resultado_anterior": gr_cache}
+                                _log_atividade(f"Missão [{mid}] retornou resultado idempotente (programa).")
+                            elif not gr_ok:
+                                acao_executada = {"status": "bloqueado_guardrail", "motivo": gr_motivo}
+                                _log_atividade(f"Missão [{mid}] bloqueada por guardrail (programa): {gr_motivo}")
+                            else:
+                                child_task_id, parent_task_id, root_task_id = _child_task_ids(task_context, "dem")
+                                tc_criacao = {"child_task_id": child_task_id, "parent_task_id": parent_task_id, "root_task_id": root_task_id}
+                                acao_executada = await _executar_criacao_completa(creation_pl, mid, tc_criacao)
+                                if isinstance(acao_executada, dict):
+                                    acao_executada["preflight"] = checklist_payload
+                                    acao_executada["modo_operacional"] = req.modo_operacional
                     except Exception as exc:
-                        logger.warning("[Flynn] Preflight/delegação para DEM falhou: %s", exc)
+                        logger.warning("[Flynn] Criação autônoma (programa) falhou: %s", exc)
                         acao_executada = {
                             "status": "falha_delegacao",
                             "destino": "dem",
