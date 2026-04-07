@@ -1,7 +1,9 @@
 """Delegação operacional do Flynn para outros agentes da civilização."""
 from __future__ import annotations
 
+import asyncio
 import os
+import time
 from dataclasses import dataclass
 from typing import Any
 
@@ -198,10 +200,10 @@ async def aguardar_health_agente(
         f"http://program-{nome_normalizado}:{porta}/health",
         f"http://localhost:{porta}/health",
     ]
-    inicio = __import__("time").monotonic()
+    inicio = time.monotonic()
     ultimo_erro = ""
     tentativas = 0
-    while (__import__("time").monotonic() - inicio) < timeout:
+    while (time.monotonic() - inicio) < timeout:
         tentativas += 1
         for url in urls_candidatas:
             try:
@@ -213,7 +215,7 @@ async def aguardar_health_agente(
                             "status_code": 200,
                             "url": url,
                             "tentativas": tentativas,
-                            "elapsed_s": round(__import__("time").monotonic() - inicio, 1),
+                            "elapsed_s": round(time.monotonic() - inicio, 1),
                         }
             except Exception as exc:
                 ultimo_erro = str(exc)
@@ -222,7 +224,7 @@ async def aguardar_health_agente(
         "ok": False,
         "ultimo_erro": ultimo_erro,
         "tentativas": tentativas,
-        "elapsed_s": round(__import__("time").monotonic() - inicio, 1),
+        "elapsed_s": round(time.monotonic() - inicio, 1),
     }
 
 

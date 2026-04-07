@@ -1594,7 +1594,8 @@ async def _classificar_intencao_criacao_llm(missao: str, resposta: str) -> Creat
         )
 
     modelo = os.getenv("FLYNN_CREATION_INTENT_MODEL", "qwen2.5:7b")
-    ollama_host = os.getenv("OLLAMA_HOST", "http://localhost:11434")
+    # Use host.docker.internal for Docker Desktop, fallback to localhost for direct execution
+    ollama_host = os.getenv("OLLAMA_HOST", "http://host.docker.internal:11434")
     prompt = (
         "Classifique a intencao de criacao do pedido abaixo. "
         "Retorne JSON estrito com as chaves target_type e confidence. "
