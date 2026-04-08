@@ -15,7 +15,7 @@ Leia antes de qualquer ação:
 
 Stack ativa (docker ps | grep nexus):
 - core/infra: infra-qdrant:6333-6334, infra-redis:6379, infra-db:5432, infra-n8n:5678, infra-litellm:4000, infra-langfuse-db:5432, infra-langfuse:3000, infra-grafana:3001
-- local LLM: infra-ollama:11434 (qwen2.5:7b, deepseek-coder:6.7b, mistral:7b, phi3:mini)
+- local LLM: infra-ollama:11434 (general) + infra-ollama-code:11435 (technical/code)
 - core/agentes: founder-caretaker:9002, founder-architect:8100, founder-oracle:8101, founder-deus_ex_machina:8114, genysis-story:8001, person-researcher:8002, avatar-flynn:8090-8091
 - sistema: program-accountant:9001, program-chronicler:9003, program-arbiter:9004, program-translator:9005, program-researcher:9006
 - mundo: visual-minecraft-server:25565, visual-world-server:8200-8202, visual-dashboard:8203
@@ -29,6 +29,7 @@ Regras críticas:
 - Nomenclatura canônica de compose: `nexus-core-infra`, `nexus-core`, `nexus-core-programs`, `nexus-world`, `nexus-onboarding`
 - Startup obrigatória em sequência: infra → core → programs → world
 - Para inferência local, use Ollama direto antes de qualquer proxy e trate `qwen2.5:7b` como baseline; `deepseek-coder:6.7b`, `mistral:7b` e `phi3:mini` podem ter latência maior neste ambiente.
+- Topologia local atual: `infra-ollama` atende cargas gerais; `infra-ollama-code` atende serviços técnicos/criação para reduzir contenção no runtime principal.
 - Ao avaliar um modelo local, diferencie sempre cold start de warm start antes de concluir que o modelo é lento.
 - Após `docker compose up -d --build`, validar readiness com polling de `GET /health` antes de enviar missões (`POST /missao`).
 - `infra-ollama-pull` e `infra-ollama-warmup` são jobs one-shot; `Exited (0)` é esperado e não indica falha operacional.

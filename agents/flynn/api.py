@@ -134,8 +134,10 @@ _BOOT_ID = uuid.uuid4().hex[:8]
 # ── Guardrails de autonomia ───────────────────────────────────────────────────
 _CRIACAO_JANELA_SEGUNDOS: int = int(os.getenv("FLYNN_CRIACAO_JANELA_SEGUNDOS", "3600"))
 _CRIACAO_MAX_POR_JANELA: int = int(os.getenv("FLYNN_CRIACAO_MAX_POR_JANELA", "5"))
-_PORTA_ONBOARDING_MIN: int = 5100
-_PORTA_ONBOARDING_MAX: int = 5999
+_PORTA_PESSOA_MIN: int = int(os.getenv("ARQUITETO_PORTA_PESSOA_MIN", os.getenv("FLYNN_PORTA_PESSOA_MIN", "5500")))
+_PORTA_PESSOA_MAX: int = int(os.getenv("ARQUITETO_PORTA_PESSOA_MAX", os.getenv("FLYNN_PORTA_PESSOA_MAX", "5999")))
+_PORTA_PROGRAMA_MIN: int = int(os.getenv("ARQUITETO_PORTA_PROGRAMA_MIN", os.getenv("FLYNN_PORTA_PROGRAMA_MIN", "9500")))
+_PORTA_PROGRAMA_MAX: int = int(os.getenv("ARQUITETO_PORTA_PROGRAMA_MAX", os.getenv("FLYNN_PORTA_PROGRAMA_MAX", "9999")))
 # Portas já alocadas pelo sistema que não podem ser reutilizadas
 _PORTAS_RESERVADAS: frozenset[int] = frozenset({
     3000, 3001, 4000, 5432, 5678,
@@ -1106,11 +1108,12 @@ async def _consultar_neuronio_health(spec: NeuronHealthSpec, timeout_seconds: fl
             "modelo": modelo,
         }
     except Exception as exc:
+        detalhe = str(exc).strip() or exc.__class__.__name__
         return {
             "id": spec.id,
             "nome": spec.nome,
             "status": "erro",
-            "detalhe": str(exc),
+            "detalhe": detalhe,
             "modelo": modelo,
         }
 
@@ -1936,8 +1939,21 @@ class CreationPayload:
         }
 
 
+def _faixa_portas_por_tipo(tipo: str) -> tuple[int, int]:
+    """Retorna a faixa de portas permitida por tipo de agente."""
+    if tipo == "programa":
+        return _PORTA_PROGRAMA_MIN, _PORTA_PROGRAMA_MAX
+    return _PORTA_PESSOA_MIN, _PORTA_PESSOA_MAX
+
+
+def _porta_na_faixa_tipo(tipo: str, porta: int) -> bool:
+    """Valida se a porta está na faixa esperada para o tipo informado."""
+    minimo, maximo = _faixa_portas_por_tipo(tipo)
+    return minimo <= porta <= maximo
+
+
 def _alocar_porta_segura(tipo: str, agentes_conhecidos: dict | None = None) -> int:
-    """Aloca a próxima porta disponível no range de onboarding (5100-5999)."""
+    """Aloca a próxima porta disponível na faixa específica do tipo."""
     portas_em_uso: set[int] = set(_PORTAS_RESERVADAS)
     if isinstance(agentes_conhecidos, dict):
         for info in agentes_conhecidos.get("agentes", {}).values():
@@ -1949,10 +1965,11 @@ def _alocar_porta_segura(tipo: str, agentes_conhecidos: dict | None = None) -> i
                         portas_em_uso.add(int(m.group(1)))
                     except ValueError:
                         pass
-    for porta in range(_PORTA_ONBOARDING_MIN, _PORTA_ONBOARDING_MAX + 1):
+    porta_min, porta_max = _faixa_portas_por_tipo(tipo)
+    for porta in range(porta_min, porta_max + 1):
         if porta not in portas_em_uso:
             return porta
-    return _PORTA_ONBOARDING_MAX  # fallback
+    return porta_max  # fallback
 
 
 def _montar_payload_por_tipo(
@@ -1964,7 +1981,11 @@ def _montar_payload_por_tipo(
     """Monta o payload canônico para pessoa ou programa com defaults e validação."""
     texto = f"{missao}\n{resposta}"
     porta_extraida = _extrair_porta(missao, 0)
-    porta = porta_extraida if (_PORTA_ONBOARDING_MIN <= porta_extraida <= _PORTA_ONBOARDING_MAX and porta_extraida not in _PORTAS_RESERVADAS) else _alocar_porta_segura(tipo, agentes_conhecidos)
+    porta = (
+        porta_extraida
+        if (_porta_na_faixa_tipo(tipo, porta_extraida) and porta_extraida not in _PORTAS_RESERVADAS)
+        else _alocar_porta_segura(tipo, agentes_conhecidos)
+    )
 
     if tipo == "programa":
         nome = _extrair_nome_programa(missao, resposta)
@@ -2025,7 +2046,7 @@ def _extrair_nome_programa(missao: str, resposta: str) -> str:
             nome = m.group(1).strip()
             if nome and nome.lower() not in stopwords:
                 return nome[0].upper() + nome[1:]
-    return "ProgramaAuto"
+    return "ProgramaSistemaAuto"
 
 
 # ── Bloco 4: Guardrails de autonomia ─────────────────────────────────────────

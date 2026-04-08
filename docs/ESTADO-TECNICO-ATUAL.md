@@ -80,6 +80,24 @@
 - Lição operacional: registrar sempre a diferença entre cold start e warm start antes de concluir que um modelo local é inadequado.
 - Lição operacional: o Flynn agora consulta primeiro o corpus interno do Nexus via RAG local (docs + Obsidian + Qdrant) antes de cair para resposta externa.
 
+### Atualização operacional (2026-04-07) — topologia dual de Ollama
+
+- O runtime local passou a operar com duas instâncias persistentes:
+  - `infra-ollama` (`11434`) para carga geral/local baseline
+  - `infra-ollama-code` (`11435`) para carga técnica e criação de agentes
+- Modelos priorizados em `infra-ollama`:
+  - `qwen2.5:7b`
+  - `mistral:7b`
+  - `phi3:mini`
+  - `gemma3:4b`
+- Modelos priorizados em `infra-ollama-code`:
+  - `qwen2.5:7b`
+  - `deepseek-coder:6.7b`
+  - `phi3:mini`
+  - `mistral:7b`
+- Serviços mais técnicos do core foram apontados para `infra-ollama-code`, preservando `infra-ollama` como instância generalista.
+- A divisão atual é por serviço via `OLLAMA_HOST`, não por neurônio individual; isso reduz contenção prática sem exigir refatoração ampla dos CPFs.
+
 ### Atualização operacional (2026-04-03) — base de keywords do CPF + fallback inteligente
 
 - O Flynn ganhou uma base persistida de keywords do CPF em `agents/flynn/cpf_keywords.yaml`, com espelho legível em `infra/obsidian/agentes/flynn/cpf_keywords.md`.

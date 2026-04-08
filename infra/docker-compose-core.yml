@@ -1,20 +1,20 @@
-name: nexus-core
+﻿name: nexus-core
 
-# ═══════════════════════════════════════════════════════════════════════════════
-# AGENTES CENTRAIS — Nexus Core
+
+# AGENTES CENTRAIS â€” Nexus Core
 # Fundadores (Cosmologia) + Agentes Pessoa (Casa Gryffindor)
 # Operador: Delphus
 #
-# Dependências externas (rodam em stacks separados):
+# DependÃªncias externas (rodam em stacks separados):
 #   - nexus-core-infra: qdrant, redis, postgres, n8n, litellm, langfuse, grafana
 #   - Network: nexus-network (compartilhada)
-# ═══════════════════════════════════════════════════════════════════════════════
+
 
 services:
 
-# ═══════════════════════════════════════════════════════════════
-# FOUNDERS — Containers isolados (1 agente = 1 container)
-# ═══════════════════════════════════════════════════════════════
+
+# FOUNDERS â€” Containers isolados (1 agente = 1 container)
+
   # build context = raiz do projeto (../) para acessar shared/
   founder-caretaker:
     build:
@@ -42,17 +42,17 @@ services:
       - ZELADOR_HOST_EXEC_ALLOWLIST=python,python3,pip,pip3,git,gh,docker,docker-compose,docker.exe,powershell,pwsh,curl,whoami,ipconfig,ping
       - ZELADOR_HOST_EXEC_BLOCK_PATTERNS=rm -rf,del /f /s /q,format,cipher /w,shutdown,reboot,poweroff,mkfs,dd if=,> /dev/, :(){:|:&};:,curl | bash,wget | sh
       - LITELLM_HOST=${NEXUS_LITELLM_URL:-http://host.docker.internal:11434}
-      - OLLAMA_HOST=http://host.docker.internal:11434
+      - OLLAMA_HOST=http://infra-ollama-code:11434
       - N8N_HOST=http://infra-n8n:5678
       - OBSIDIAN_VAULT_PATH=/vault
       - ZELADOR_PORT=9002
       - WORLD_HTTP_URL=http://visual-world-server:8200
     volumes:
       - obsidian_vault:/vault
-      - /var/run/docker.sock:/var/run/docker.sock  # Docker SDK — implantação de agentes
-      - ../agents:/app/agents                       # acesso ao código dos agentes para build
+      - /var/run/docker.sock:/var/run/docker.sock  # Docker SDK â€” implantaÃ§Ã£o de agentes
+      - ../agents:/app/agents                       # acesso ao cÃ³digo dos agentes para build
       - ../shared:/app/shared                       # shared libs para incluir no contexto do build
-      - ../infra:/app/infra                         # persistência do compose de onboarding no host
+      - ../infra:/app/infra                         # persistÃªncia do compose de onboarding no host
     restart: unless-stopped
     networks:
       nexus-network:
@@ -88,7 +88,7 @@ services:
       - ARQUITETO_HOST_EXEC_ENABLED=true
       - ARQUITETO_HOST_EXEC_ALLOWLIST=python,python3,pip,pip3,git,gh,docker,docker-compose,docker.exe,powershell,pwsh,curl,whoami,ipconfig,ping
       - ARQUITETO_HOST_EXEC_BLOCK_PATTERNS=rm -rf,del /f /s /q,format,cipher /w,shutdown,reboot,poweroff,mkfs,dd if=,> /dev/, :(){:|:&};:,curl | bash,wget | sh
-      - OLLAMA_HOST=http://host.docker.internal:11434
+      - OLLAMA_HOST=http://infra-ollama-code:11434
       - LITELLM_URL=${NEXUS_LITELLM_URL:-http://host.docker.internal:11434}
       - ORACULO_URL=http://founder-oracle:8101
       - ZELADOR_URL=http://founder-caretaker:9002
@@ -99,7 +99,7 @@ services:
       - obsidian_vault:/vault
       - /var/run/docker.sock:/var/run/docker.sock
       - ../:/workspace
-      - ../agents:/app/agents   # acesso para gerar código de novos agentes
+      - ../agents:/app/agents   # acesso para gerar cÃ³digo de novos agentes
     restart: unless-stopped
     networks:
       nexus-network:
@@ -134,7 +134,7 @@ services:
     environment:
       - QDRANT_HOST=http://infra-qdrant:6333
       - REDIS_HOST=infra-redis
-      - OLLAMA_HOST=http://host.docker.internal:11434
+      - OLLAMA_HOST=http://infra-ollama:11434
       - LITELLM_URL=${NEXUS_LITELLM_URL:-http://host.docker.internal:11434}
       - DEM_URL=http://founder-deus_ex_machina:8114
       - OBSIDIAN_VAULT_PATH=/vault
@@ -177,7 +177,7 @@ services:
       - DEM_HOST_EXEC_ENABLED=true
       - DEM_HOST_EXEC_ALLOWLIST=python,python3,pip,pip3,git,gh,docker,docker-compose,docker.exe,powershell,pwsh,curl,whoami,ipconfig,ping
       - DEM_HOST_EXEC_BLOCK_PATTERNS=rm -rf,del /f /s /q,format,cipher /w,shutdown,reboot,poweroff,mkfs,dd if=,> /dev/, :(){:|:&};:,curl | bash,wget | sh
-      - OLLAMA_HOST=http://host.docker.internal:11434
+      - OLLAMA_HOST=http://infra-ollama:11434
       - LITELLM_URL=${NEXUS_LITELLM_URL:-http://host.docker.internal:11434}
       - ARQUITETO_URL=http://founder-architect:8100
       - OBSIDIAN_VAULT_PATH=/vault
@@ -218,7 +218,7 @@ services:
     environment:
       - QDRANT_HOST=http://infra-qdrant:6333
       - REDIS_HOST=infra-redis
-      - OLLAMA_HOST=http://host.docker.internal:11434
+      - OLLAMA_HOST=http://infra-ollama:11434
       - LITELLM_URL=${NEXUS_LITELLM_URL:-http://host.docker.internal:11434}
       - OBSIDIAN_VAULT_PATH=/vault
       - STORY_PORT=8001
@@ -233,44 +233,6 @@ services:
           - person-story
           - story
           - nexus-story
-    depends_on:
-      - founder-caretaker
-
-  person-researcher:
-    build:
-      context: ..
-      dockerfile: agents/researcher/Dockerfile
-    container_name: person-researcher
-    labels:
-      - nexus.kind=agent
-      - nexus.domain=core
-      - nexus.layer=persons
-      - nexus.agent_class=person
-      - nexus.agent_name=researcher
-      - nexus.operator=delphus
-      - com.docker.compose.project=nexus-core
-      - com.docker.compose.service=person-researcher
-    ports:
-      - "8002:8002"
-    env_file:
-      - ../.env
-    environment:
-      - QDRANT_HOST=http://infra-qdrant:6333
-      - REDIS_HOST=infra-redis
-      - OLLAMA_HOST=http://host.docker.internal:11434
-      - LITELLM_URL=${NEXUS_LITELLM_URL:-http://host.docker.internal:11434}
-      - OBSIDIAN_VAULT_PATH=/vault
-      - RESEARCHER_PORT=8002
-      - WORLD_HTTP_URL=http://visual-world-server:8200
-    volumes:
-      - obsidian_vault:/vault
-    restart: unless-stopped
-    networks:
-      nexus-network:
-        aliases:
-          - person-researcher
-          - researcher
-          - nexus-researcher
     depends_on:
       - founder-caretaker
 
@@ -299,7 +261,9 @@ services:
       - FLYNN_HOST_EXEC_ENABLED=true
       - FLYNN_HOST_EXEC_ALLOWLIST=python,python3,pip,pip3,git,gh,docker,docker-compose,docker.exe,powershell,pwsh,curl,whoami,ipconfig,ping
       - FLYNN_HOST_EXEC_BLOCK_PATTERNS=rm -rf,del /f /s /q,format,cipher /w,shutdown,reboot,poweroff,mkfs,dd if=,> /dev/, :(){:|:&};:,curl | bash,wget | sh
-      - OLLAMA_HOST=http://host.docker.internal:11434
+      - OLLAMA_HOST=http://infra-ollama-code:11434
+      - FLYNN_HEALTHCHECK_MODEL=phi3:mini
+      - FLYNN_HEALTHCHECK_CONCURRENCY=2
       - LITELLM_URL=${NEXUS_LITELLM_URL:-http://host.docker.internal:11434}
       - OBSIDIAN_VAULT_PATH=/vault
       - FLYNN_PORT=8090
@@ -326,17 +290,20 @@ services:
       - founder-caretaker
       - founder-architect
 
-# ═══════════════════════════════════════════════════════════════
-# VOLUMES — Memória compartilhada dos agentes
-# ═══════════════════════════════════════════════════════════════
+
+# VOLUMES â€” MemÃ³ria compartilhada dos agentes
+
 volumes:
   obsidian_vault:
     name: nexus-obsidian-vault
 
-# ═══════════════════════════════════════════════════════════════
-# NETWORK — Compartilhada com nexus-core-infra e nexus-core-programs
-# ═══════════════════════════════════════════════════════════════
+
+# NETWORK â€” Compartilhada com nexus-core-infra e nexus-core-programs
+
 networks:
   nexus-network:
     external: true
     name: nexus-network
+
+
+

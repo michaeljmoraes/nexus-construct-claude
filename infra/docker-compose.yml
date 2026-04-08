@@ -1,4 +1,4 @@
-name: nexus-core
+﻿name: nexus-core
 
 # ═══════════════════════════════════════════════════════════════════════════════
 # AGENTES CENTRAIS — Nexus Core
@@ -299,7 +299,9 @@ services:
       - FLYNN_HOST_EXEC_ENABLED=true
       - FLYNN_HOST_EXEC_ALLOWLIST=python,python3,pip,pip3,git,gh,docker,docker-compose,docker.exe,powershell,pwsh,curl,whoami,ipconfig,ping
       - FLYNN_HOST_EXEC_BLOCK_PATTERNS=rm -rf,del /f /s /q,format,cipher /w,shutdown,reboot,poweroff,mkfs,dd if=,> /dev/, :(){:|:&};:,curl | bash,wget | sh
-      - OLLAMA_HOST=http://host.docker.internal:11434
+      - OLLAMA_HOST=http://infra-ollama-code:11434
+      - FLYNN_HEALTHCHECK_MODEL=phi3:mini
+      - FLYNN_HEALTHCHECK_CONCURRENCY=2
       - LITELLM_URL=${NEXUS_LITELLM_URL:-http://host.docker.internal:11434}
       - OBSIDIAN_VAULT_PATH=/vault
       - FLYNN_PORT=8090
@@ -340,3 +342,5 @@ networks:
   nexus-network:
     external: true
     name: nexus-network
+
+

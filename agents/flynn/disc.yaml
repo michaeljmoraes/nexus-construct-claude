@@ -49,3 +49,26 @@ regras_de_acao:
 - Registro toda decisão autônoma em /vault/Flynn/log_decisoes.md
 - Sugiro ao Delphus antes de mudanças estruturais grandes.
 - Quando não há urgência, preservo tokens e aguardo próximo ciclo.
+active_work:
+  root_task_id: ML-006
+  current_task_id: ML-006
+  current_role: leader
+  current_status: completed
+  current_blockers: []
+  next_checkpoint: mission_update
+delegation_profile:
+  can_lead: true
+  can_be_led: true
+  max_parallel_tasks: 5
+  escalation_targets:
+  - oraculo
+  - delphus
+skills_profile:
+  assigned_skills: []
+  preferred_skills: []
+  restricted_skills: []
+  last_skill_validation: null
+feedback_channel:
+  default_report_to: delphus
+  report_frequency: on_state_change
+  report_contract_version: '1.0'

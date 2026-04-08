@@ -11,7 +11,7 @@
       "na1"
     ],
     "tokens": 0,
-    "tempo_total_ms": 0,
+    "tempo_total_ms": 45759,
     "classificacao": {
       "mission_class": "deterministica",
       "llm_required": false,
@@ -26,6 +26,6 @@
       "na2",
       "na1"
     ],
-    "timestamp": "2026-04-04T08:59:29.731505"
+    "timestamp": "2026-04-06T21:40:24.204108"
   }
 ]

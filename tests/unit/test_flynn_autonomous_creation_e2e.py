@@ -72,18 +72,27 @@ class CreationPayloadContractTest(unittest.TestCase):
         pl = self.module._montar_payload_por_tipo("pessoa", "crie a agente Lara", "")
         self.assertEqual(pl.tipo, "pessoa")
         self.assertIn("integridade", pl.missoes_especializadas)
-        self.assertGreaterEqual(pl.porta, self.module._PORTA_ONBOARDING_MIN)
-        self.assertLessEqual(pl.porta, self.module._PORTA_ONBOARDING_MAX)
+        self.assertGreaterEqual(pl.porta, self.module._PORTA_PESSOA_MIN)
+        self.assertLessEqual(pl.porta, self.module._PORTA_PESSOA_MAX)
 
     def test_montar_payload_por_tipo_programa_sets_correct_fields(self) -> None:
         pl = self.module._montar_payload_por_tipo("programa", "crie um programa de auditoria", "")
         self.assertEqual(pl.tipo, "programa")
         self.assertIn("sistema", pl.missoes_especializadas)
+        self.assertGreaterEqual(pl.porta, self.module._PORTA_PROGRAMA_MIN)
+        self.assertLessEqual(pl.porta, self.module._PORTA_PROGRAMA_MAX)
 
     def test_alocar_porta_segura_avoids_reserved_ports(self) -> None:
         porta = self.module._alocar_porta_segura("pessoa")
         self.assertNotIn(porta, self.module._PORTAS_RESERVADAS)
-        self.assertGreaterEqual(porta, self.module._PORTA_ONBOARDING_MIN)
+        self.assertGreaterEqual(porta, self.module._PORTA_PESSOA_MIN)
+        self.assertLessEqual(porta, self.module._PORTA_PESSOA_MAX)
+
+    def test_alocar_porta_segura_programa_uses_program_range(self) -> None:
+        porta = self.module._alocar_porta_segura("programa")
+        self.assertNotIn(porta, self.module._PORTAS_RESERVADAS)
+        self.assertGreaterEqual(porta, self.module._PORTA_PROGRAMA_MIN)
+        self.assertLessEqual(porta, self.module._PORTA_PROGRAMA_MAX)
 
     def test_alocar_porta_segura_avoids_used_agentes(self) -> None:
         agentes = {"agentes": {"test-5100": {"url": "http://test:5100/health"}}}

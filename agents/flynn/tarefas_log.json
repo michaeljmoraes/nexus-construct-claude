@@ -1,0 +1,40 @@
+{
+  "ML-001": {
+    "task_id": "ML-001",
+    "parent_task_id": null,
+    "root_task_id": "ML-001",
+    "mission_id": "ML-001",
+    "title": "Missão Flynn ML-001",
+    "description": "Faca um agente teste",
+    "requested_by": "delphus",
+    "owned_by": "flynn",
+    "delegated_to": null,
+    "status": "completed",
+    "priority": "media",
+    "current_role": "leader",
+    "required_skills": [],
+    "provided_skills": [],
+    "constraints": [],
+    "acceptance_criteria": [
+      "resposta da missão registrada"
+    ],
+    "evidence": [
+      {
+        "type": "log",
+        "reference": "missao:ML-001"
+      }
+    ],
+    "feedback_to_requester": {
+      "summary": "Missão concluída",
+      "status_note": "completed",
+      "blocker_reason": null,
+      "impact": null,
+      "proposal": null
+    },
+    "blocker_reason": null,
+    "next_action": "aguardar próxima missão",
+    "due_at": null,
+    "created_at": "2026-04-07T00:40:24.205769+00:00",
+    "updated_at": "2026-04-07T00:40:24.205769+00:00"
+  }
+}
