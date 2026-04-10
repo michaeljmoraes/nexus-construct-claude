@@ -5,9 +5,9 @@ Projeto: Nexus Construct — civilização de 32 agentes IA
 Path: C:\dev\ai-projects\nexus-construct
 OS: Windows 11 · Docker Desktop (WSL2) · Python 3.12 · Node 22
 
-Fase atual: [FASE ATUAL]
-Última coisa feita: [ÚLTIMA COISA FEITA]
-Próximo passo: [PRÓXIMO PASSO]
+Fase atual: Fase 2 — Story Vivo
+Última coisa feita: rollout dual Ollama (general + code) com fundadores validados em health
+Próximo passo: estabilizar health neural do Flynn sob latência local (timeouts `ReadTimeout`)
 
 Leia antes de qualquer ação:
 - .claude/CLAUDE.md → regras e terminologia do projeto
@@ -33,8 +33,10 @@ Regras críticas:
 - Ao avaliar um modelo local, diferencie sempre cold start de warm start antes de concluir que o modelo é lento.
 - Após `docker compose up -d --build`, validar readiness com polling de `GET /health` antes de enviar missões (`POST /missao`).
 - `infra-ollama-pull` e `infra-ollama-warmup` são jobs one-shot; `Exited (0)` é esperado e não indica falha operacional.
+- `infra-ollama-code-pull` e `infra-ollama-code-warmup` também são jobs one-shot; `Exited (0)` é esperado após bootstrap dos modelos técnicos.
 - Em modo local do Flynn, tokens reportados são telemetria de uso (prompt/completion/total), não custo financeiro.
 - Em consultas do Flynn, a primeira fonte deve ser o corpus interno do Nexus (docs espelhados, Obsidian e Qdrant); só use fallback externo se não houver base local suficiente.
+- Observação de operação atual: o `GET /health` do Flynn pode reportar `degradado` por timeout de checagem neural em runtime local, sem indicar queda dos fundadores.
 ### Checklist mínimo para todo agente pessoa
 
 - [ ] Disco de propósito persistente disponível no startup.

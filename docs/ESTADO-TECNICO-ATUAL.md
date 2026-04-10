@@ -98,6 +98,25 @@
 - Serviços mais técnicos do core foram apontados para `infra-ollama-code`, preservando `infra-ollama` como instância generalista.
 - A divisão atual é por serviço via `OLLAMA_HOST`, não por neurônio individual; isso reduz contenção prática sem exigir refatoração ampla dos CPFs.
 
+### Atualização operacional (2026-04-10) — validação pós-rollout dual Ollama
+
+- Health dos 4 fundadores validado com `HTTP 200`:
+  - `founder-caretaker` (`9002`)
+  - `founder-architect` (`8100`)
+  - `founder-oracle` (`8101`)
+  - `founder-deus_ex_machina` (`8114`)
+- Bootstrap do runtime técnico estabilizado com jobs dedicados:
+  - `infra-ollama-code-pull`
+  - `infra-ollama-code-warmup`
+- Inventário confirmado no `infra-ollama-code`:
+  - `qwen2.5:7b`
+  - `deepseek-coder:6.7b`
+  - `phi3:mini`
+  - `mistral:7b`
+- Estado conhecido em acompanhamento:
+  - `GET /health` do Flynn pode retornar `degradado` por timeout de checagem neural (`ReadTimeout`) sob latência local.
+  - O problema não derruba os fundadores nem invalida o runtime dual; afeta o health neural do Flynn.
+
 ### Atualização operacional (2026-04-03) — base de keywords do CPF + fallback inteligente
 
 - O Flynn ganhou uma base persistida de keywords do CPF em `agents/flynn/cpf_keywords.yaml`, com espelho legível em `infra/obsidian/agentes/flynn/cpf_keywords.md`.
@@ -301,7 +320,7 @@
 
 **O que está funcionando (verificado em runtime):**
 - Containers Docker rodando estáveis com nomenclatura padronizada por classe (`founder-*`, `person-*`, `infra-*`, `program-*`, `visual-*`)
-- Todos os 5 fundadores respondendo health checks
+- Todos os 4 fundadores respondendo health checks
 - Story (8001): `ciclos_restantes=980`, `legado_score=0.04`, aceitando missões
 - Zelador (9002): `/health` retorna status da infraestrutura
 - Arquiteto (8100), Oráculo (8101), DEM (8114): health OK
