@@ -38,8 +38,8 @@ estão marcados.
 - [x] `.claude/launch.json` configurado (7 entradas com autoPort: false)
 - [x] `.mcp.json` criado na raiz do projeto
 - [ ] `config/litellm_config.yaml` (legado opcional) revisado apenas se for usar fallback via gateway
-- [x] `docs/PROMPT-ABERTURA.md` criado
-- [x] `docs/ESTADO-TECNICO-ATUAL.md` criado
+- [x] `Vault/04_INFRA/fluxos-e-protocolos/prompt-abertura-sessao.md` criado
+- [x] `Vault/04_INFRA/estado-operacional/estado-tecnico-atual.md` criado
 
 ---
 
