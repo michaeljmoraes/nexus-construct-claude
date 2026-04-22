@@ -7,7 +7,7 @@ na Matrix, Naruto e estruturas espirituais. Cada agente é uma entidade
 autônoma com personalidade, memória dual (Qdrant + Obsidian) e 7 NeuroAgentes
 especializados (NA1-NA7) orquestrados por LangGraph.
 
-**Demiurgo** = o criador humano (você). Opera a civilização, envia missões,
+**Delphus** = o criador humano (você). Opera a civilização, envia missões,
 monitora evolução.
 
 ---

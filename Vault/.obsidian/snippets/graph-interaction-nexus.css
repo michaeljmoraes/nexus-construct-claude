@@ -1,0 +1,17 @@
+/* Extra interaction polish for graph readability. */
+
+.graph-view {
+  --graph-text-shadow: 0 0 2px rgba(0, 0, 0, 0.65);
+}
+
+.graph-view.color-text {
+  text-shadow: var(--graph-text-shadow);
+}
+
+.graph-view.color-fill-highlight {
+  opacity: 1;
+}
+
+.graph-view.color-line-highlight {
+  stroke-width: 1.8px;
+}

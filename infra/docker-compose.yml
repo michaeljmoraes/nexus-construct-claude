@@ -41,8 +41,8 @@ services:
       - ZELADOR_HOST_EXEC_ENABLED=true
       - ZELADOR_HOST_EXEC_ALLOWLIST=python,python3,pip,pip3,git,gh,docker,docker-compose,docker.exe,powershell,pwsh,curl,whoami,ipconfig,ping
       - ZELADOR_HOST_EXEC_BLOCK_PATTERNS=rm -rf,del /f /s /q,format,cipher /w,shutdown,reboot,poweroff,mkfs,dd if=,> /dev/, :(){:|:&};:,curl | bash,wget | sh
-      - LITELLM_HOST=${NEXUS_LITELLM_URL:-http://host.docker.internal:11434}
-      - OLLAMA_HOST=http://host.docker.internal:11434
+      - LITELLM_HOST=${NEXUS_LITELLM_URL:-http://192.168.15.7:11434}
+      - OLLAMA_HOST=${OLLAMA_HOST:-http://192.168.15.7:11434}
       - N8N_HOST=http://infra-n8n:5678
       - OBSIDIAN_VAULT_PATH=/vault
       - ZELADOR_PORT=9002
@@ -88,8 +88,8 @@ services:
       - ARQUITETO_HOST_EXEC_ENABLED=true
       - ARQUITETO_HOST_EXEC_ALLOWLIST=python,python3,pip,pip3,git,gh,docker,docker-compose,docker.exe,powershell,pwsh,curl,whoami,ipconfig,ping
       - ARQUITETO_HOST_EXEC_BLOCK_PATTERNS=rm -rf,del /f /s /q,format,cipher /w,shutdown,reboot,poweroff,mkfs,dd if=,> /dev/, :(){:|:&};:,curl | bash,wget | sh
-      - OLLAMA_HOST=http://host.docker.internal:11434
-      - LITELLM_URL=${NEXUS_LITELLM_URL:-http://host.docker.internal:11434}
+      - OLLAMA_HOST=${OLLAMA_HOST:-http://192.168.15.7:11434}
+      - LITELLM_URL=${NEXUS_LITELLM_URL:-http://192.168.15.7:11434}
       - ZELADOR_URL=http://founder-caretaker:9002
       - OBSIDIAN_VAULT_PATH=/vault
       - ARQUITETO_PORT=8100
@@ -133,8 +133,8 @@ services:
     environment:
       - QDRANT_HOST=http://infra-qdrant:6333
       - REDIS_HOST=infra-redis
-      - OLLAMA_HOST=http://host.docker.internal:11434
-      - LITELLM_URL=${NEXUS_LITELLM_URL:-http://host.docker.internal:11434}
+      - OLLAMA_HOST=${OLLAMA_HOST:-http://192.168.15.7:11434}
+      - LITELLM_URL=${NEXUS_LITELLM_URL:-http://192.168.15.7:11434}
       - DEM_URL=http://founder-deus_ex_machina:8114
       - OBSIDIAN_VAULT_PATH=/vault
       - ORACULO_PORT=8101
@@ -177,8 +177,8 @@ services:
       - DEM_HOST_EXEC_ENABLED=true
       - DEM_HOST_EXEC_ALLOWLIST=python,python3,pip,pip3,git,gh,docker,docker-compose,docker.exe,powershell,pwsh,curl,whoami,ipconfig,ping
       - DEM_HOST_EXEC_BLOCK_PATTERNS=rm -rf,del /f /s /q,format,cipher /w,shutdown,reboot,poweroff,mkfs,dd if=,> /dev/, :(){:|:&};:,curl | bash,wget | sh
-      - OLLAMA_HOST=http://host.docker.internal:11434
-      - LITELLM_URL=${NEXUS_LITELLM_URL:-http://host.docker.internal:11434}
+      - OLLAMA_HOST=${OLLAMA_HOST:-http://192.168.15.7:11434}
+      - LITELLM_URL=${NEXUS_LITELLM_URL:-http://192.168.15.7:11434}
       - ARQUITETO_URL=http://founder-architect:8100
       - OBSIDIAN_VAULT_PATH=/vault
       - DEM_PORT=8114
@@ -218,8 +218,8 @@ services:
     environment:
       - QDRANT_HOST=http://infra-qdrant:6333
       - REDIS_HOST=infra-redis
-      - OLLAMA_HOST=http://host.docker.internal:11434
-      - LITELLM_URL=${NEXUS_LITELLM_URL:-http://host.docker.internal:11434}
+      - OLLAMA_HOST=${OLLAMA_HOST:-http://192.168.15.7:11434}
+      - LITELLM_URL=${NEXUS_LITELLM_URL:-http://192.168.15.7:11434}
       - OBSIDIAN_VAULT_PATH=/vault
       - STORY_PORT=8001
       - WORLD_HTTP_URL=http://visual-world-server:8200
@@ -257,8 +257,8 @@ services:
     environment:
       - QDRANT_HOST=http://infra-qdrant:6333
       - REDIS_HOST=infra-redis
-      - OLLAMA_HOST=http://host.docker.internal:11434
-      - LITELLM_URL=${NEXUS_LITELLM_URL:-http://host.docker.internal:11434}
+      - OLLAMA_HOST=${OLLAMA_HOST:-http://192.168.15.7:11434}
+      - LITELLM_URL=${NEXUS_LITELLM_URL:-http://192.168.15.7:11434}
       - OBSIDIAN_VAULT_PATH=/vault
       - RESEARCHER_PORT=8002
       - WORLD_HTTP_URL=http://visual-world-server:8200
@@ -299,10 +299,10 @@ services:
       - FLYNN_HOST_EXEC_ENABLED=true
       - FLYNN_HOST_EXEC_ALLOWLIST=python,python3,pip,pip3,git,gh,docker,docker-compose,docker.exe,powershell,pwsh,curl,whoami,ipconfig,ping
       - FLYNN_HOST_EXEC_BLOCK_PATTERNS=rm -rf,del /f /s /q,format,cipher /w,shutdown,reboot,poweroff,mkfs,dd if=,> /dev/, :(){:|:&};:,curl | bash,wget | sh
-      - OLLAMA_HOST=http://infra-ollama-code:11434
+      - OLLAMA_HOST=${OLLAMA_HOST:-http://192.168.15.7:11434}
       - FLYNN_HEALTHCHECK_MODEL=phi3:mini
       - FLYNN_HEALTHCHECK_CONCURRENCY=2
-      - LITELLM_URL=${NEXUS_LITELLM_URL:-http://host.docker.internal:11434}
+      - LITELLM_URL=${NEXUS_LITELLM_URL:-http://192.168.15.7:11434}
       - OBSIDIAN_VAULT_PATH=/vault
       - FLYNN_PORT=8090
       - ZELADOR_URL=http://founder-caretaker:9002

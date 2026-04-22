@@ -81,7 +81,7 @@ async def process(state: dict, llm_client: AsyncOpenAI) -> dict:
 
         model_name = "na-fast"
         if os.getenv("FLYNN_USE_OLLAMA_DIRECT", "true").strip().lower() in {"1", "true", "yes", "on"}:
-            model_name = os.getenv("FLYNN_FAST_MODEL", "qwen2.5:7b")
+            model_name = os.getenv("FLYNN_FAST_MODEL", "gemma4:e4b")
 
         response = await llm_client.chat.completions.create(
             model=model_name,

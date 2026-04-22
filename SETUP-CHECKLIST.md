@@ -37,7 +37,7 @@ estão marcados.
 - [x] `.claude/settings.local.json` existe (permissões acumuladas)
 - [x] `.claude/launch.json` configurado (7 entradas com autoPort: false)
 - [x] `.mcp.json` criado na raiz do projeto
-- [x] `config/litellm_config.yaml` existe e configurado
+- [ ] `config/litellm_config.yaml` (legado opcional) revisado apenas se for usar fallback via gateway
 - [x] `docs/PROMPT-ABERTURA.md` criado
 - [x] `docs/ESTADO-TECNICO-ATUAL.md` criado
 
@@ -87,8 +87,8 @@ estão marcados.
       Containers: contador, cronista, arbitro, tradutor, pesquisador
 - [x] `docker-compose-world.yml` (nexus-world) subindo
       Containers: minecraft-server, world-server, dashboard
-- [ ] LiteLLM respondendo modelos: `curl http://localhost:4000/models`
-      (estava degradado — litellm e n8n com falha de conexão no zelador/health)
+- [ ] LiteLLM (opcional legado) respondendo modelos: `curl http://localhost:4000/models`
+      (validar somente se algum agente estiver com `*_USE_OLLAMA_DIRECT=false`)
 - [x] Qdrant UP: `curl http://localhost:6333/healthz`
 - [x] Redis UP: `docker exec nexus-redis redis-cli ping`
 - [x] Langfuse UP: `http://localhost:3000`
@@ -146,5 +146,5 @@ estão marcados.
 **Estado no momento desta geração (2026-03-31):**
 - 21 containers rodando (todos UP)
 - Fase 2 ativa (Story vivo)
-- Principais pendências: LiteLLM degradado no zelador, Langfuse sem projeto configurado,
+- Principais pendências: alinhar health do zelador ao modo Ollama direto, Langfuse sem projeto configurado,
   Obsidian MCP não ativo, Vigia de Tokens não configurado

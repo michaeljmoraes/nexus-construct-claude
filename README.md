@@ -2,7 +2,7 @@
 
 > Uma civilização de 32 agentes IA autônomos — organizados em camadas hierárquicas, com personalidade, memória dual e ciclos de vida.
 
-**Stack:** Python 3.12 · FastAPI · LangGraph · LiteLLM · Qdrant · Redis · Ollama · Langfuse · Docker · Minecraft
+**Stack:** Python 3.12 · FastAPI · LangGraph · Ollama (direto) · Qdrant · Redis · Langfuse · Docker · Minecraft
 
 ---
 
@@ -53,7 +53,7 @@ NA7 (segurança) → NA5 (memória RAG) → [ NA2 + NA3 + NA4 + NA6 paralelo ] �
 
 | Componente | Porta | Status |
 |---|---|---|
-| LiteLLM Gateway (13 modelos) | 4000 | ✅ UP |
+| LiteLLM Gateway (legado opcional) | 4000 | opcional |
 | Qdrant (vetor DB) | 6333 | ✅ UP |
 | Redis (cache/pub-sub) | 6379 | ✅ UP |
 | Langfuse (observabilidade) | 3000 | ✅ UP |

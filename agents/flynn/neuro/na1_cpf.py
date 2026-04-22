@@ -324,16 +324,16 @@ async def integrate(state: dict, llm_client: AsyncOpenAI, dna: dict) -> dict:
         modelo_na1 = dna.get("cpf_modelo_inicial", "flynn-primary")
         if os.getenv("FLYNN_USE_OLLAMA_DIRECT", "true").strip().lower() in {"1", "true", "yes", "on"}:
             alias_map = {
-                "flynn-primary": os.getenv("FLYNN_NA1_MODEL", "qwen2.5:7b"),
-                "flynn-cpf": os.getenv("FLYNN_NA1_MODEL", "qwen2.5:7b"),
+                "flynn-primary": os.getenv("FLYNN_NA1_MODEL", "gemma4:e4b"),
+                "flynn-cpf": os.getenv("FLYNN_NA1_MODEL", "gemma4:e4b"),
                 "flynn-fallback": os.getenv("FLYNN_NA1_FALLBACK_MODEL", "deepseek-coder:6.7b"),
                 "mistral-local": "mistral:7b",
                 "deepseek-coder-local": "deepseek-coder:6.7b",
                 "phi3-local": "phi3:mini",
-                "qwen-local": "qwen2.5:7b",
-                "na-fast": os.getenv("FLYNN_FAST_MODEL", "qwen2.5:7b"),
+                "qwen-local": "gemma4:e4b",
+                "na-fast": os.getenv("FLYNN_FAST_MODEL", "gemma4:e4b"),
             }
-            modelo_na1 = alias_map.get(str(modelo_na1), os.getenv("FLYNN_NA1_MODEL", "qwen2.5:7b"))
+            modelo_na1 = alias_map.get(str(modelo_na1), os.getenv("FLYNN_NA1_MODEL", "gemma4:e4b"))
 
         response = await llm_client.chat.completions.create(
             model=modelo_na1,

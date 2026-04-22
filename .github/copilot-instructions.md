@@ -43,11 +43,24 @@ Você está no projeto **Nexus Construct** (civilização de agentes IA). Seu pa
 - Inventário e mapeamento de portas devem ser atualizados sempre que houver mudança de runtime, e a lição deve ser registrada em `docs/ESTADO-TECNICO-ATUAL.md`, `docs/PROMPT-ABERTURA.md` e nas memórias Obsidian.
 
 ## Fonte de contexto obrigatória (ordem de leitura)
-Sempre que iniciar uma sessão neste workspace, leia nesta ordem:
-1. `docs/PROJECT-CONTEXT-SCAN.md` (varredura consolidada do estado atual)
-2. `docs/ESTADO-TECNICO-ATUAL.md` (status real operacional)
-3. `.claude/CLAUDE.md` (regras de arquitetura e operação)
-4. Arquivo alvo da tarefa solicitada pelo usuário
+Sempre que iniciar uma sessão neste workspace, leia **apenas**:
+1. `vault/painel.md` — fase atual, agentes implementados e próximos passos imediatos
+
+Leia sob demanda (somente quando a tarefa exigir):
+- `docs/ESTADO-TECNICO-ATUAL.md` — histórico operacional detalhado e lições persistidas
+- `docs/PROJECT-CONTEXT-SCAN.md` — varredura completa do repositório
+- `.claude/CLAUDE.md` — regras de arquitetura e operação (já incluído como anexo automático)
+5. `vault/04_INFRA/mapeamento-origem-destino.md` (rastreabilidade documental)
+6. Arquivo alvo da tarefa solicitada pelo usuário
+
+## Protocolo de referência Obsidian
+- Trate `vault/` como referência oficial de documentação curada para decisões operacionais.
+- Para dúvidas de contexto histórico, priorize:
+	1. `vault/painel.md`
+	2. `vault/00_CIVILIZACAO/civilizacao.md`
+	3. `vault/03_BIBLIOTECA/biblioteca.md`
+	4. `vault/04_INFRA/infraestrutura.md`
+- Quando houver divergência entre `docs/` e `vault/`, preserve o runtime/código como verdade final e registre a decisão no Vault.
 
 ## Protocolo de abertura da sessão
 Antes de editar qualquer coisa, siga este checklist mental:

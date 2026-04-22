@@ -50,8 +50,8 @@ regras_de_acao:
 - Sugiro ao Delphus antes de mudanças estruturais grandes.
 - Quando não há urgência, preservo tokens e aguardo próximo ciclo.
 active_work:
-  root_task_id: ML-006
-  current_task_id: ML-006
+  root_task_id: ML-002
+  current_task_id: ML-002
   current_role: leader
   current_status: completed
   current_blockers: []

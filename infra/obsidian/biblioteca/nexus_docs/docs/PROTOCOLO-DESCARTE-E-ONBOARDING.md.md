@@ -55,7 +55,7 @@ Sem esses dois requisitos, o agente **não** deve receber missão real no Mundo.
 ## 4) Contratos operacionais
 
 - Planejamento de onboarding sem evidência de fase concluída não caracteriza graduação.
-- “Agente validado” (técnico) não significa “agente graduado” (operacional).
+- "Agente validado" (técnico) não significa "agente graduado" (operacional).
 - Dormente no Umbral não é agente descartado; é ativo preservado para eventual reativação.
 - Vazio é estado de contenção máxima, não rota padrão de descarte.
 

@@ -1,0 +1,30 @@
+/* Nexus graph visual aid: improves readability and node contrast in Graph View. */
+
+.graph-view.color-fill {
+  opacity: 0.95;
+}
+
+.graph-view.color-line {
+  opacity: 0.42;
+}
+
+.graph-view.color-text {
+  opacity: 0.82;
+}
+
+.graph-view.color-circle-outline {
+  stroke-width: 1.6px;
+  opacity: 0.7;
+}
+
+.graph-view.color-fill-unresolved {
+  opacity: 0.55;
+}
+
+.graph-view.color-fill-focused {
+  opacity: 1;
+}
+
+.graph-view.color-line-highlight {
+  opacity: 0.95;
+}

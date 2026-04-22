@@ -1596,7 +1596,7 @@ async def _classificar_intencao_criacao_llm(missao: str, resposta: str) -> Creat
             reason="llm:texto_vazio",
         )
 
-    modelo = os.getenv("FLYNN_CREATION_INTENT_MODEL", "qwen2.5:7b")
+    modelo = os.getenv("FLYNN_CREATION_INTENT_MODEL", "gemma4:e4b")
     # Use host.docker.internal for Docker Desktop, fallback to localhost for direct execution
     ollama_host = os.getenv("OLLAMA_HOST", "http://host.docker.internal:11434")
     prompt = (

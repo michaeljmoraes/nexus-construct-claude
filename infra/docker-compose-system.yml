@@ -39,7 +39,7 @@ services:
     env_file:
       - ../.env
     environment:
-      - LITELLM_URL=${NEXUS_LITELLM_URL:-http://host.docker.internal:11434}
+      - LITELLM_URL=${NEXUS_LITELLM_URL:-http://192.168.15.7:11434}
       - LITELLM_MASTER_KEY=nexus_PrFowUHGxClg9IqespXKEJB7zihvtcAn
       - ZELADOR_URL=http://nexus-zelador:9002
       - LANGFUSE_URL=http://nexus-langfuse:3000
@@ -71,7 +71,7 @@ services:
     env_file:
       - ../.env
     environment:
-      - LITELLM_URL=${NEXUS_LITELLM_URL:-http://host.docker.internal:11434}
+      - LITELLM_URL=${NEXUS_LITELLM_URL:-http://192.168.15.7:11434}
       - LITELLM_MASTER_KEY=nexus_PrFowUHGxClg9IqespXKEJB7zihvtcAn
       - CRONISTA_PORT=9003
     restart: always
@@ -101,7 +101,7 @@ services:
     env_file:
       - ../.env
     environment:
-      - LITELLM_URL=${NEXUS_LITELLM_URL:-http://host.docker.internal:11434}
+      - LITELLM_URL=${NEXUS_LITELLM_URL:-http://192.168.15.7:11434}
       - LITELLM_MASTER_KEY=nexus_PrFowUHGxClg9IqespXKEJB7zihvtcAn
       - ARBITRO_PORT=9004
     restart: always
@@ -132,7 +132,7 @@ services:
     env_file:
       - ../.env
     environment:
-      - LITELLM_URL=${NEXUS_LITELLM_URL:-http://host.docker.internal:11434}
+      - LITELLM_URL=${NEXUS_LITELLM_URL:-http://192.168.15.7:11434}
       - LITELLM_MASTER_KEY=nexus_PrFowUHGxClg9IqespXKEJB7zihvtcAn
       - TRADUTOR_PORT=9005
     restart: always
@@ -162,7 +162,7 @@ services:
     env_file:
       - ../.env
     environment:
-      - LITELLM_URL=${NEXUS_LITELLM_URL:-http://host.docker.internal:11434}
+      - LITELLM_URL=${NEXUS_LITELLM_URL:-http://192.168.15.7:11434}
       - LITELLM_MASTER_KEY=nexus_PrFowUHGxClg9IqespXKEJB7zihvtcAn
       - QDRANT_HOST=http://nexus-qdrant:6333
       - PESQUISADOR_PORT=9006

@@ -1,0 +1,13 @@
+{
+  "github.copilot.chat.codeGeneration.useInstructionFiles": true,
+  "github.copilot.chat.codeGeneration.instructions": [
+    {
+      "file": ".github/copilot-instructions.md"
+    },
+    {
+      "text": "Use o Vault Obsidian em /vault como referência de contexto operacional e histórico antes de propor mudanças estruturais."
+    }
+  ],
+  "obsidian-md-vsc.defaultVault": "vault",
+  "obsidian-md-vsc.defaultVaultPath": "C:/dev/ai-projects/nexus-construct/vault"
+}

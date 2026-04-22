@@ -1,151 +1,151 @@
 model_list:
   # ═══════════════════════════════════════════════════════════════
-  # MODO QWEN ÚNICO
+  # MODO GEMMA4 E4B ÚNICO
   # Todos os aliases existentes são mantidos por compatibilidade,
-  # mas roteados exclusivamente para Ollama qwen2.5:7b.
+  # mas roteados exclusivamente para Ollama gemma4:e4b.
   # ═══════════════════════════════════════════════════════════════
   - model_name: qwen-local
     litellm_params:
-      model: ollama/qwen2.5:7b
-      api_base: http://host.docker.internal:11434
+      model: ollama/gemma4:e4b
+      api_base: http://192.168.15.7:11434
       timeout: 300
 
   - model_name: flynn-cpf
     litellm_params:
-      model: ollama/qwen2.5:7b
-      api_base: http://host.docker.internal:11434
+      model: ollama/gemma4:e4b
+      api_base: http://192.168.15.7:11434
       timeout: 300
 
   - model_name: flynn-primary
     litellm_params:
-      model: ollama/qwen2.5:7b
-      api_base: http://host.docker.internal:11434
+      model: ollama/gemma4:e4b
+      api_base: http://192.168.15.7:11434
       timeout: 300
 
   - model_name: flynn-fallback
     litellm_params:
-      model: ollama/qwen2.5:7b
-      api_base: http://host.docker.internal:11434
+      model: ollama/gemma4:e4b
+      api_base: http://192.168.15.7:11434
       timeout: 300
 
   - model_name: flynn-fallback-local
     litellm_params:
-      model: ollama/qwen2.5:7b
-      api_base: http://host.docker.internal:11434
+      model: ollama/gemma4:e4b
+      api_base: http://192.168.15.7:11434
       timeout: 300
 
   - model_name: na-fast
     litellm_params:
-      model: ollama/qwen2.5:7b
-      api_base: http://host.docker.internal:11434
+      model: ollama/gemma4:e4b
+      api_base: http://192.168.15.7:11434
       timeout: 300
 
   - model_name: na-fast-fallback
     litellm_params:
-      model: ollama/qwen2.5:7b
-      api_base: http://host.docker.internal:11434
+      model: ollama/gemma4:e4b
+      api_base: http://192.168.15.7:11434
       timeout: 300
 
   - model_name: mistral-local
     litellm_params:
-      model: ollama/qwen2.5:7b
-      api_base: http://host.docker.internal:11434
+      model: ollama/gemma4:e4b
+      api_base: http://192.168.15.7:11434
       timeout: 300
 
   - model_name: deepseek-coder-local
     litellm_params:
-      model: ollama/qwen2.5:7b
-      api_base: http://host.docker.internal:11434
+      model: ollama/gemma4:e4b
+      api_base: http://192.168.15.7:11434
       timeout: 300
 
   - model_name: phi3-local
     litellm_params:
-      model: ollama/qwen2.5:7b
-      api_base: http://host.docker.internal:11434
+      model: ollama/gemma4:e4b
+      api_base: http://192.168.15.7:11434
       timeout: 300
 
   - model_name: claude-haiku
     litellm_params:
-      model: ollama/qwen2.5:7b
-      api_base: http://host.docker.internal:11434
+      model: ollama/gemma4:e4b
+      api_base: http://192.168.15.7:11434
       timeout: 300
 
   - model_name: claude-sonnet
     litellm_params:
-      model: ollama/qwen2.5:7b
-      api_base: http://host.docker.internal:11434
+      model: ollama/gemma4:e4b
+      api_base: http://192.168.15.7:11434
       timeout: 300
 
   - model_name: claude-opus
     litellm_params:
-      model: ollama/qwen2.5:7b
-      api_base: http://host.docker.internal:11434
+      model: ollama/gemma4:e4b
+      api_base: http://192.168.15.7:11434
       timeout: 300
 
   - model_name: claude-sonnet-4-6
     litellm_params:
-      model: ollama/qwen2.5:7b
-      api_base: http://host.docker.internal:11434
+      model: ollama/gemma4:e4b
+      api_base: http://192.168.15.7:11434
       timeout: 300
 
   - model_name: claude-opus-4-6
     litellm_params:
-      model: ollama/qwen2.5:7b
-      api_base: http://host.docker.internal:11434
+      model: ollama/gemma4:e4b
+      api_base: http://192.168.15.7:11434
       timeout: 300
 
   - model_name: claude-haiku-4-5-20251001
     litellm_params:
-      model: ollama/qwen2.5:7b
-      api_base: http://host.docker.internal:11434
+      model: ollama/gemma4:e4b
+      api_base: http://192.168.15.7:11434
       timeout: 300
 
   - model_name: claude-3-5-sonnet-20241022
     litellm_params:
-      model: ollama/qwen2.5:7b
-      api_base: http://host.docker.internal:11434
+      model: ollama/gemma4:e4b
+      api_base: http://192.168.15.7:11434
       timeout: 300
 
   - model_name: claude-3-5-haiku-20241022
     litellm_params:
-      model: ollama/qwen2.5:7b
-      api_base: http://host.docker.internal:11434
+      model: ollama/gemma4:e4b
+      api_base: http://192.168.15.7:11434
       timeout: 300
 
   - model_name: bb-claude-sonnet
     litellm_params:
-      model: ollama/qwen2.5:7b
-      api_base: http://host.docker.internal:11434
+      model: ollama/gemma4:e4b
+      api_base: http://192.168.15.7:11434
       timeout: 300
 
   - model_name: bb-deepseek-free
     litellm_params:
-      model: ollama/qwen2.5:7b
-      api_base: http://host.docker.internal:11434
+      model: ollama/gemma4:e4b
+      api_base: http://192.168.15.7:11434
       timeout: 300
 
   - model_name: or-claude-sonnet
     litellm_params:
-      model: ollama/qwen2.5:7b
-      api_base: http://host.docker.internal:11434
+      model: ollama/gemma4:e4b
+      api_base: http://192.168.15.7:11434
       timeout: 300
 
   - model_name: or-gpt4-turbo
     litellm_params:
-      model: ollama/qwen2.5:7b
-      api_base: http://host.docker.internal:11434
+      model: ollama/gemma4:e4b
+      api_base: http://192.168.15.7:11434
       timeout: 300
 
   - model_name: or-gemini-flash
     litellm_params:
-      model: ollama/qwen2.5:7b
-      api_base: http://host.docker.internal:11434
+      model: ollama/gemma4:e4b
+      api_base: http://192.168.15.7:11434
       timeout: 300
 
   - model_name: or-deepseek
     litellm_params:
-      model: ollama/qwen2.5:7b
-      api_base: http://host.docker.internal:11434
+      model: ollama/gemma4:e4b
+      api_base: http://192.168.15.7:11434
       timeout: 300
 
 general_settings:
@@ -172,7 +172,7 @@ litellm_settings:
   # Logging
   set_verbose: false
 
-# Modo único local: todos os aliases apontam para qwen2.5:7b.
+# Modo único local: todos os aliases apontam para gemma4:e4b.
 router_settings:
   fallbacks: []
   num_retries: 1
