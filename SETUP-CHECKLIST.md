@@ -92,7 +92,7 @@ estão marcados.
 - [x] Qdrant UP: `curl http://localhost:6333/healthz`
 - [x] Redis UP: `docker exec nexus-redis redis-cli ping`
 - [x] Langfuse UP: `http://localhost:3000`
-- [x] Grafana UP: `http://localhost:3001` (admin / nexus_grafana_password)
+- [x] Grafana UP: `http://localhost:3001` (admin / <GRAFANA_ADMIN_PASSWORD from .env>)
 - [ ] Langfuse — criar organização "nexus-construct" e projeto "nexus"
       (keys já configuradas no .env: pk-lf-62a59253, sk-lf-0a829c99)
 

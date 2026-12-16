@@ -44,7 +44,7 @@ services:
     env_file:
       - ../.env
     environment:
-      - LITELLM_MASTER_KEY=nexus_PrFowUHGxClg9IqespXKEJB7zihvtcAn
+      - LITELLM_MASTER_KEY=${LITELLM_MASTER_KEY:?Set LITELLM_MASTER_KEY in .env}
       - ZELADOR_URL=http://founder-caretaker:9002
       - LANGFUSE_URL=http://infra-langfuse:3000
       - CONTADOR_PORT=9001
@@ -79,7 +79,7 @@ services:
     env_file:
       - ../.env
     environment:
-      - LITELLM_MASTER_KEY=nexus_PrFowUHGxClg9IqespXKEJB7zihvtcAn
+      - LITELLM_MASTER_KEY=${LITELLM_MASTER_KEY:?Set LITELLM_MASTER_KEY in .env}
       - CRONISTA_PORT=9003
     restart: always
     networks:
@@ -112,7 +112,7 @@ services:
     env_file:
       - ../.env
     environment:
-      - LITELLM_MASTER_KEY=nexus_PrFowUHGxClg9IqespXKEJB7zihvtcAn
+      - LITELLM_MASTER_KEY=${LITELLM_MASTER_KEY:?Set LITELLM_MASTER_KEY in .env}
       - ARBITRO_PORT=9004
     restart: always
     networks:
@@ -146,7 +146,7 @@ services:
     env_file:
       - ../.env
     environment:
-      - LITELLM_MASTER_KEY=nexus_PrFowUHGxClg9IqespXKEJB7zihvtcAn
+      - LITELLM_MASTER_KEY=${LITELLM_MASTER_KEY:?Set LITELLM_MASTER_KEY in .env}
       - TRADUTOR_PORT=9005
     restart: always
     networks:
@@ -179,7 +179,7 @@ services:
     env_file:
       - ../.env
     environment:
-      - LITELLM_MASTER_KEY=nexus_PrFowUHGxClg9IqespXKEJB7zihvtcAn
+      - LITELLM_MASTER_KEY=${LITELLM_MASTER_KEY:?Set LITELLM_MASTER_KEY in .env}
       - QDRANT_HOST=http://infra-qdrant:6333
       - PESQUISADOR_PORT=9006
     restart: always

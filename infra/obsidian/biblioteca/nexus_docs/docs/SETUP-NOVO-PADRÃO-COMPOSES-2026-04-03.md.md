@@ -184,7 +184,7 @@ labels:
 ## Environment Requerenciado
 
 Verificar que `.env` contém:
-- `LITELLM_MASTER_KEY=nexus_PrFowUHGxClg9IqespXKEJB7zihvtcAn`
+- `LITELLM_MASTER_KEY=<LITELLM_MASTER_KEY from .env>`
 - `NEXUS_FOUNDER_KEY=<valor_gerado_por_tools/generate_founder_key.py>`
 - Credenciais de LLM providers (Anthropic, Blackbox, etc.)
 - Segredos para Langfuse, Grafana, N8N (se necessário)

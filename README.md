@@ -1,128 +1,105 @@
 # Nexus Construct
 
-> Uma civilização de 32 agentes IA autônomos — organizados em camadas hierárquicas, com personalidade, memória dual e ciclos de vida.
+A personal R&D platform for multi-agent orchestration: autonomous LLM agents organized in layers, each with its own configuration, a shared reasoning pipeline, persistent memory and full observability. Everything runs locally on Docker, with local models through Ollama and Claude as the fallback for final synthesis.
 
-**Stack:** Python 3.12 · FastAPI · LangGraph · Ollama (direto) · Qdrant · Redis · Langfuse · Docker · Minecraft
+> Status: active research project, in progress. Not production software.
 
----
+## What it explores
 
-## O que é
+- **Agent orchestration with LangGraph.** Every agent runs the same StateGraph pipeline of specialized sub-agents (safety, memory, analysis, planning) whose outputs are merged into one response.
+- **Declarative agents.** Each agent is defined by a `dna.yaml` file (role, mission, model routing, weights). A builder agent generates new agents from Jinja2 templates.
+- **Hybrid memory.** Semantic search in Qdrant plus human-readable Markdown notes in an Obsidian vault, used as RAG context.
+- **Local-first LLM routing.** Small local models (Mistral, DeepSeek Coder, Qwen, Phi-3) served by Ollama for the parallel steps, Claude for final synthesis, with a provider manager for switching backends.
+- **Observability.** Every pipeline run is traced in self-hosted Langfuse, with Grafana dashboards on top.
+- **Agent lifecycle.** Agents run on a bounded cycle budget and persist a summary of what they learned for the next instance.
+- **Live visualization.** Agent events are mirrored in real time by bots in a Minecraft world (Mineflayer / Prismarine viewer) and an SVG dashboard.
 
-O Nexus Construct é uma plataforma onde agentes IA pensam, agem, aprendem e evoluem. Cada agente tem:
+## Stack
 
-- **DNA** (`dna.yaml`) — personalidade, missão, modelos cognitivos, pesos neurais
-- **CPF** (LangGraph StateGraph) — 7 NeuroAgentes orquestrados em pipeline
-- **Memória dual** — Qdrant (busca semântica) + Obsidian (Markdown legível)
-- **Presença visual** — bots Minecraft que reagem a eventos em tempo real
-- **Ciclos de vida** — nascem, acumulam legado, morrem, reencarnam
+Python 3.12 · FastAPI · LangGraph · Ollama · Claude · Qdrant · Redis · PostgreSQL · Langfuse · Grafana · n8n · Docker Compose · Node.js
 
-O **Demiurgo** (operador humano) controla a civilização via Claude Code.
+## Architecture
 
----
+### Agent layers
 
-## Arquitetura
-
-### Camadas
-```
-Cosmologia (Fundadores) — zelador · arquiteto · oráculo · deus_ex_machina
-       ↓
-Programas de Sistema — contador · cronista · árbitro · tradutor · pesquisador
-       ↓
-Pessoas Agentes — story · [32 entidades planejadas]
-```
-
-### Pipeline CPF (padrão LangGraph de todos os agentes)
-```
-NA7 (segurança) → NA5 (memória RAG) → [ NA2 + NA3 + NA4 + NA6 paralelo ] → NA1 (síntese) → persist
-```
-
-### NeuroAgentes
-| NA | Função | Modelo |
+| Layer | Purpose | Agents |
 |---|---|---|
-| NA1 | CPF — síntese final | mistral-local → claude |
-| NA2 | Técnico — análise lógica | deepseek-coder-local |
-| NA3 | Intuitivo — padrões | mistral-local |
-| NA4 | Emocional — empatia/fit | qwen-local |
-| NA5 | Memória RAG | Qdrant + Obsidian |
-| NA6 | Executor — plano de ação | phi3-local |
-| NA7 | Primitivo — regras puras | sem LLM |
+| Platform | Keep the system running and create new agents | infra keeper, agent builder, purpose validator, supervisor |
+| System services | Shared services used by every agent | accounting, chronicle/logging, arbitration, translation, research |
+| Domain agents | Task-level agents built from `dna.yaml` | first agent live, more planned |
 
----
+### Reasoning pipeline (shared by all agents)
 
-## Status Atual — Fase 2
+```
+safety rules → memory (RAG) → [ technical + intuitive + empathy + planning, in parallel ] → synthesis → persist
+```
 
-| Componente | Porta | Status |
+| Step | Role | Model |
 |---|---|---|
-| LiteLLM Gateway (legado opcional) | 4000 | opcional |
-| Qdrant (vetor DB) | 6333 | ✅ UP |
-| Redis (cache/pub-sub) | 6379 | ✅ UP |
-| Langfuse (observabilidade) | 3000 | ✅ UP |
-| Grafana | 3001 | ✅ UP |
-| N8N | 5678 | ✅ UP |
-| Zelador (guardião da infra) | 9002 | ✅ UP |
-| Arquiteto (cria agentes) | 8100 | ✅ UP |
-| Oráculo (valida propósitos) | 8101 | ✅ UP |
-| Deus Ex Machina (CEO sistema) | 8114 | ✅ UP |
-| Story (primeiro Pessoa Agente) | 8001 | ✅ UP — ciclos: 980/1000 |
-| Programas de Sistema | 9001–9006 | ✅ UP (5 agentes) |
-| World Server + 10 bots Minecraft | 8200–8203 | ✅ UP |
+| Safety | Rule-based checks, no LLM | none |
+| Memory | Retrieval from Qdrant + Obsidian | embeddings |
+| Technical | Logical analysis | deepseek-coder (local) |
+| Intuitive | Pattern recognition | mistral (local) |
+| Empathy | Fit and tone | qwen (local) |
+| Planning | Action plan | phi3 (local) |
+| Synthesis | Final answer | mistral (local) → Claude |
 
----
+### Services
 
-## Fases do Projeto
-
-```
-✅ Fase 0 — Pré-flight (config, modelos, Docker)
-✅ Fase 1 — Infraestrutura base rodando
-🔄 Fase 2 — Story vivo (fase atual)
-⬜ Fase 3 — Egregor ativo (memória coletiva)
-⬜ Fase 4 — Zelador + Contador operacionais end-to-end
-⬜ Fase 5 — Cosmologia completa + bootstrap automático
-⬜ Fase 6 — DNA Lab (geração automática de novos agentes)
-⬜ Fase 7 — Protocolo de Desafio (evolução por torneio LLM)
-⬜ Fase 8+ — Vilas, negócios, escalada
-```
-
----
-
-## Estrutura de Pastas
-
-```
-nexus-construct/
-├── agents/
-│   ├── cosmology/        # zelador · arquiteto · oraculo · deus_ex_machina
-│   │   └── {nome}/       # api.py · cpf.py · dna.yaml · Dockerfile · neuro/
-│   ├── story/            # primeiro Pessoa Agente (Gryffindor, ENFP)
-│   └── system/           # contador · cronista · arbitro · tradutor · pesquisador
-├── shared/
-│   ├── world_bridge.py   # fire-and-forget → bots Minecraft
-│   ├── arquiteto/        # NeuroGenerator + 8 templates Jinja2
-│   └── obsidian/         # NA5 base (RAG) + ObsidianWriter
-├── infra/
-│   ├── docker-compose.yml          # núcleo (nexus)
-│   ├── docker-compose-system.yml   # programas (nexus-core-system)
-│   └── docker-compose-world.yml    # mundo visual (nexus-world)
-├── config/
-│   └── litellm_config.yaml         # 13 modelos roteados
-├── world/
-│   ├── world_server.js   # HTTP:8200 · WS:8201 · Prismarine:8202
-│   └── dashboard.js      # Dashboard SVG principal — porta 8203
-└── tools/
-    └── provider_manager.py  # Vigia de Tokens (Anthropic ↔ Blackbox)
-```
-
----
-
-## Documentação
-
-| Doc | Descrição |
+| Service | Port |
 |---|---|
-| [Estado Técnico Atual](docs/ESTADO-TECNICO-ATUAL.md) | O que está rodando agora, gaps, próximos passos |
-| [Referência Técnica Completa](docs/referencia-tecnica-completa.md) | Padrões de código, paths absolutos, DNA dos agentes |
-| [Vol 1 — Civilização](docs/nexus-vol1-civilizacao.md) | Visão, filosofia, o que é o Nexus |
-| [Vol 2 — Arquitetura](docs/nexus-vol2-arquitetura.md) | Design técnico completo |
-| [Vol 3 — Implementação](docs/nexus-vol3-implementacao.md) | Guia de construção passo a passo |
+| Qdrant (vector DB) | 6333 |
+| Redis (cache, pub/sub) | 6379 |
+| Langfuse (tracing) | 3000 |
+| Grafana | 3001 |
+| n8n (automation) | 5678 |
+| LiteLLM gateway (optional, legacy) | 4000 |
+| Platform agents | 8100–8114, 9002 |
+| System services | 9001–9006 |
+| World server + dashboard | 8200–8203 |
 
----
+## Repository layout
 
-*Operado pelo Demiurgo via Claude Code · Fase 2 · Março 2026*
+```
+agents/
+  cosmology/      platform agents (api.py, cpf.py pipeline, dna.yaml, Dockerfile)
+  system/         system service agents
+  story/          first domain agent
+shared/
+  world_bridge.py fire-and-forget events to the visual world
+  arquiteto/      agent generator + Jinja2 templates
+  obsidian/       memory (RAG) base + Obsidian writer
+infra/            Docker Compose files (core infra, system services, world)
+config/           LiteLLM model routing
+world/            world server and SVG dashboard (Node.js)
+tools/            provider manager (switch LLM backends)
+Vault/            Obsidian vault used as human-readable memory
+```
+
+Some folder and agent names are in Portuguese; the code and pipeline are documented in this README.
+
+## Running it locally
+
+Requirements: Docker, Ollama with the local models pulled, Python 3.12, Node.js.
+
+```bash
+cp .env.example .env        # then fill in your own values
+docker compose --env-file .env -f infra/docker-compose-core-infra.yml up -d
+```
+
+Secrets are never stored in the repo. Every password and key is read from `.env`, and Compose stops with a clear error if one is missing.
+
+## Roadmap
+
+- [x] Phase 0: config, models, Docker
+- [x] Phase 1: base infrastructure running
+- [ ] Phase 2: first domain agent running end to end (current)
+- [ ] Phase 3: shared collective memory across agents
+- [ ] Phase 4: infra keeper and accounting agents end to end
+- [ ] Phase 5: full platform layer with automatic bootstrap
+- [ ] Phase 6: automatic generation of new agents
+- [ ] Phase 7: agents improving through LLM-judged tournaments
+
+## Author
+
+Michael Moraes, senior .NET engineer working on AI agent architecture. Built with Claude Code.

@@ -4,6 +4,9 @@ name: nexus-core-infra
 # CAMADA DE INFRAESTRUTURA — Nexus Core Infra
 # Serviços compartilhados: vetores, cache, banco de dados, gateway, observabilidade
 # Operador: Delphus
+#
+# Secrets come from environment variables. Copy .env.example to .env and fill in
+# your own values before running. Compose fails fast if a required one is missing.
 # ═══════════════════════════════════════════════════════════════════════════════
 
 services:
@@ -77,7 +80,7 @@ services:
     environment:
       POSTGRES_DB: nexus
       POSTGRES_USER: nexus
-      POSTGRES_PASSWORD: nexus_password_change_me
+      POSTGRES_PASSWORD: ${NEXUS_DB_PASSWORD:?Set NEXUS_DB_PASSWORD in .env}
     volumes:
       - nexus_db_data:/var/lib/postgresql/data
     restart: unless-stopped
@@ -103,8 +106,8 @@ services:
       - "5678:5678"
     environment:
       - N8N_BASIC_AUTH_ACTIVE=true
-      - N8N_BASIC_AUTH_USER=admin
-      - N8N_BASIC_AUTH_PASSWORD=nexus_n8n_password
+      - N8N_BASIC_AUTH_USER=${N8N_BASIC_AUTH_USER:-admin}
+      - N8N_BASIC_AUTH_PASSWORD=${N8N_BASIC_AUTH_PASSWORD:?Set N8N_BASIC_AUTH_PASSWORD in .env}
       - N8N_HOST=localhost
       - N8N_PORT=5678
       - N8N_PROTOCOL=http
@@ -140,8 +143,8 @@ services:
     env_file:
       - ../.env
     environment:
-      - DATABASE_URL=postgresql://nexus:nexus_password_change_me@infra-db:5432/nexus
-      - LITELLM_MASTER_KEY=nexus_PrFowUHGxClg9IqespXKEJB7zihvtcAn
+      - DATABASE_URL=postgresql://nexus:${NEXUS_DB_PASSWORD:?Set NEXUS_DB_PASSWORD in .env}@infra-db:5432/nexus
+      - LITELLM_MASTER_KEY=${LITELLM_MASTER_KEY:?Set LITELLM_MASTER_KEY in .env}
     command: --config /app/config.yaml --port 4000
     healthcheck:
       test:
@@ -178,7 +181,7 @@ services:
     environment:
       POSTGRES_DB: langfuse
       POSTGRES_USER: langfuse
-      POSTGRES_PASSWORD: langfuse_password_change_me
+      POSTGRES_PASSWORD: ${LANGFUSE_DB_PASSWORD:?Set LANGFUSE_DB_PASSWORD in .env}
     volumes:
       - langfuse_db_data:/var/lib/postgresql/data
     restart: unless-stopped
@@ -202,9 +205,9 @@ services:
     ports:
       - "3000:3000"
     environment:
-      - DATABASE_URL=postgresql://langfuse:langfuse_password_change_me@infra-langfuse-db:5432/langfuse
-      - NEXTAUTH_SECRET=nexus_langfuse_secret_change_me
-      - SALT=nexus_langfuse_salt_change_me
+      - DATABASE_URL=postgresql://langfuse:${LANGFUSE_DB_PASSWORD:?Set LANGFUSE_DB_PASSWORD in .env}@infra-langfuse-db:5432/langfuse
+      - NEXTAUTH_SECRET=${LANGFUSE_NEXTAUTH_SECRET:?Set LANGFUSE_NEXTAUTH_SECRET in .env}
+      - SALT=${LANGFUSE_SALT:?Set LANGFUSE_SALT in .env}
       - NEXTAUTH_URL=http://localhost:3000
       - TELEMETRY_ENABLED=false
       - LANGFUSE_ENABLE_EXPERIMENTAL_FEATURES=true
@@ -234,8 +237,8 @@ services:
     ports:
       - "3001:3000"
     environment:
-      - GF_SECURITY_ADMIN_USER=admin
-      - GF_SECURITY_ADMIN_PASSWORD=nexus_grafana_password
+      - GF_SECURITY_ADMIN_USER=${GRAFANA_ADMIN_USER:-admin}
+      - GF_SECURITY_ADMIN_PASSWORD=${GRAFANA_ADMIN_PASSWORD:?Set GRAFANA_ADMIN_PASSWORD in .env}
       - GF_INSTALL_PLUGINS=redis-datasource
     volumes:
       - grafana_data:/var/lib/grafana
