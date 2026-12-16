@@ -343,7 +343,7 @@
 - Qdrant (6333): UP, recebendo embeddings
 - Redis (6379): UP
 - Langfuse (3000): UP, chaves configuradas (instância self-hosted v2)
-- Grafana (3001): UP (`admin` / `nexus_grafana_password`)
+- Grafana (3001): UP (`admin` / `<GRAFANA_ADMIN_PASSWORD from .env>`)
 - World Server (8200/8201): UP, 10 bots conectados ao Minecraft
 - Dashboard (8203): UP, SVG map com todos os agentes, feed ao vivo, envio de missões
 - Minecraft (25565): Paper 1.20.1, modo criativo, mundo flat `nexus_world_v2`
@@ -492,7 +492,7 @@ tradutor, pesquisador, story. Todos conectados. Boot delay: 40s.
 **Roteamento:** Ollama via `http://host.docker.internal:11434`
 **Cache:** Redis (TTL 3600s)
 **Fallback:** num_retries=3, timeout=600s
-**Master Key:** `nexus_PrFowUHGxClg9IqespXKEJB7zihvtcAn` (= NEXUS_FOUNDER_KEY)
+**Master Key:** `<LITELLM_MASTER_KEY from .env>` (= NEXUS_FOUNDER_KEY)
 
 ---
 

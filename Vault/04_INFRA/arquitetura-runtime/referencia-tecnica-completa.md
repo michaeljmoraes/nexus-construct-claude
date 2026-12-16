@@ -338,7 +338,7 @@ _notificar_zelador()     → POST /registrar-agente
 
 | Variável | Valor padrão | Observação |
 |---|---|---|
-| `NEXUS_FOUNDER_KEY` | `nexus_PrFowUHGxClg9IqespXKEJB7zihvtcAn` | API key do LiteLLM |
+| `NEXUS_FOUNDER_KEY` | `<LITELLM_MASTER_KEY from .env>` | API key do LiteLLM |
 | `LITELLM_URL` | `http://localhost:4000` | Interno: `http://litellm:4000` |
 | `QDRANT_HOST` | `http://localhost:6333` | Interno: `http://qdrant:6333` |
 | `OLLAMA_HOST` | `http://localhost:11434` | Interno: `http://host.docker.internal:11434` |
