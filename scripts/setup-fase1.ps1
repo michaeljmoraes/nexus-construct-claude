@@ -95,9 +95,9 @@ Write-Host "`n📋 Serviços disponíveis:" -ForegroundColor Yellow
 Write-Host "  • Qdrant:    http://localhost:6333" -ForegroundColor Cyan
 Write-Host "  • Redis:     localhost:6379" -ForegroundColor Cyan
 Write-Host "  • Langfuse:  http://localhost:3000" -ForegroundColor Cyan
-Write-Host "  • n8n:       http://localhost:5678 (admin/nexus_n8n_password)" -ForegroundColor Cyan
+Write-Host "  • n8n:       http://localhost:5678 (login: see N8N_BASIC_AUTH_* in .env)" -ForegroundColor Cyan
 Write-Host "  • LiteLLM:   http://localhost:4000" -ForegroundColor Cyan
-Write-Host "  • Grafana:   http://localhost:3001 (admin/nexus_grafana_password)" -ForegroundColor Cyan
+Write-Host "  • Grafana:   http://localhost:3001 (login: see GRAFANA_ADMIN_* in .env)" -ForegroundColor Cyan
 
 Write-Host "`n📝 Modelos Ollama instalados:" -ForegroundColor Yellow
 ollama list

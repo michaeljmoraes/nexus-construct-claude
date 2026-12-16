@@ -75,3 +75,8 @@ Thumbs.db
 *.bak
 *~
 
+
+# Local-only files
+!.env.example
+.claude/settings.local.json
+.playwright-mcp/
