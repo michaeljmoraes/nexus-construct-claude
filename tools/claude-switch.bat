@@ -42,7 +42,7 @@ echo  ║    🚀 BLACKBOX AI - CLAUDE SONNET 4.5                     ║
 echo  ╚════════════════════════════════════════════════════════════╝
 echo.
 set ANTHROPIC_BASE_URL=https://api.blackbox.ai
-set ANTHROPIC_AUTH_TOKEN=sk-ZC6cIgd3e1mLNZ76vC2yEA
+set ANTHROPIC_AUTH_TOKEN=%BLACKBOX_API_KEY%
 set ANTHROPIC_MODEL=blackboxai/anthropic/claude-sonnet-4.5
 echo  ✅ Configurado: Blackbox Proxy + Claude Sonnet 4.5
 echo  💰 Custo: Gratuito via Blackbox
@@ -57,7 +57,7 @@ echo  ║    💎 BLACKBOX AI - DEEPSEEK CHAT FREE                    ║
 echo  ╚════════════════════════════════════════════════════════════╝
 echo.
 set ANTHROPIC_BASE_URL=https://api.blackbox.ai
-set ANTHROPIC_AUTH_TOKEN=sk-ZC6cIgd3e1mLNZ76vC2yEA
+set ANTHROPIC_AUTH_TOKEN=%BLACKBOX_API_KEY%
 set ANTHROPIC_MODEL=blackboxai/deepseek/deepseek-chat:free
 echo  ✅ Configurado: Blackbox Proxy + DeepSeek Chat
 echo  💰 Custo: Totalmente gratuito e ilimitado
@@ -97,28 +97,28 @@ set /p or_choice="Escolha o modelo: "
 
 if "%or_choice%"=="1" (
     set ANTHROPIC_BASE_URL=https://openrouter.ai/api/v1
-    set ANTHROPIC_AUTH_TOKEN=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
+    set ANTHROPIC_AUTH_TOKEN=%OPENROUTER_API_KEY%
     set ANTHROPIC_MODEL=anthropic/claude-3.5-sonnet
     echo  ✅ OpenRouter: Claude 3.5 Sonnet
     goto LAUNCH
 )
 if "%or_choice%"=="2" (
     set ANTHROPIC_BASE_URL=https://openrouter.ai/api/v1
-    set ANTHROPIC_AUTH_TOKEN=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
+    set ANTHROPIC_AUTH_TOKEN=%OPENROUTER_API_KEY%
     set ANTHROPIC_MODEL=openai/gpt-4-turbo
     echo  ✅ OpenRouter: GPT-4 Turbo
     goto LAUNCH
 )
 if "%or_choice%"=="3" (
     set ANTHROPIC_BASE_URL=https://openrouter.ai/api/v1
-    set ANTHROPIC_AUTH_TOKEN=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
+    set ANTHROPIC_AUTH_TOKEN=%OPENROUTER_API_KEY%
     set ANTHROPIC_MODEL=google/gemini-pro
     echo  ✅ OpenRouter: Gemini Pro
     goto LAUNCH
 )
 if "%or_choice%"=="4" (
     set ANTHROPIC_BASE_URL=https://openrouter.ai/api/v1
-    set ANTHROPIC_AUTH_TOKEN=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
+    set ANTHROPIC_AUTH_TOKEN=%OPENROUTER_API_KEY%
     set ANTHROPIC_MODEL=meta-llama/llama-3.1-70b-instruct
     echo  ✅ OpenRouter: Llama 3.1 70B
     goto LAUNCH
@@ -156,6 +156,14 @@ pause
 goto MENU
 
 :LAUNCH
+if not defined ANTHROPIC_AUTH_TOKEN if not "%ANTHROPIC_BASE_URL%"=="https://api.anthropic.com" (
+    echo.
+    echo  ⚠️  Chave não encontrada. Defina BLACKBOX_API_KEY ou OPENROUTER_API_KEY
+    echo      nas variáveis de ambiente do Windows - ex.: setx OPENROUTER_API_KEY sua-chave
+    echo.
+    pause
+    goto MENU
+)
 echo.
 echo  ═══════════════════════════════════════════════════════════
 echo.
