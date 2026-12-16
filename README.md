@@ -89,6 +89,35 @@ docker compose --env-file .env -f infra/docker-compose-core-infra.yml up -d
 
 Secrets are never stored in the repo. Every password and key is read from `.env`, and Compose stops with a clear error if one is missing.
 
+### Environment variables
+
+Copy `.env.example` to `.env` and give every variable your own value. Never commit `.env`; it is already in `.gitignore`. For passwords and secrets, generate strong values with `openssl rand -base64 32`.
+
+| Variable | Used by | What to put there |
+|---|---|---|
+| `NEXUS_DB_PASSWORD` | PostgreSQL (core infra) | A strong password of your choice |
+| `N8N_BASIC_AUTH_USER`, `N8N_BASIC_AUTH_PASSWORD` | n8n login | A user name and a strong password |
+| `LITELLM_MASTER_KEY` | LiteLLM gateway (optional) | Any secret starting with `sk-`, e.g. `sk-` plus a random string |
+| `LANGFUSE_DB_PASSWORD`, `LANGFUSE_NEXTAUTH_SECRET`, `LANGFUSE_SALT` | Langfuse | Three different random values |
+| `GRAFANA_ADMIN_USER`, `GRAFANA_ADMIN_PASSWORD` | Grafana login | A user name and a strong password |
+| `ANTHROPIC_API_KEY` | Claude (final synthesis, native provider) | Your key from the Anthropic Console |
+| `GEMINI_API_KEY` | Gemini models (optional) | Your key from Google AI Studio |
+| `GITHUB_TOKEN` | GitHub integrations (optional) | A fine-grained personal access token |
+| `OPENROUTER_API_KEY` | `tools/claude-switch.bat`, OpenRouter options | Your key from OpenRouter |
+| `BLACKBOX_API_KEY` | `tools/claude-switch.bat`, Blackbox options | Your key from Blackbox AI |
+
+Start the core infrastructure with `--env-file .env`, as shown above.
+
+`tools/claude-switch.bat` runs outside Docker, so it reads its keys from Windows environment variables instead of `.env`. Set them once and open a new terminal:
+
+```bat
+setx OPENROUTER_API_KEY "your-openrouter-key"
+setx BLACKBOX_API_KEY "your-blackbox-key"
+setx ANTHROPIC_API_KEY "your-anthropic-key"
+```
+
+If the key for the provider you pick is missing, the script says so and returns to the menu.
+
 ## Roadmap
 
 - [x] Phase 0: config, models, Docker
